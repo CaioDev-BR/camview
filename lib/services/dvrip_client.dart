@@ -488,6 +488,14 @@ class DvripClient {
     }
   }
 
+  /// Interrompe o download em andamento (se houver).
+  void cancelDownload() {
+    final done = _downloadDone;
+    if (done != null && !done.isCompleted) {
+      done.completeError(StateError('Download cancelado'));
+    }
+  }
+
   static bool _looksLikeJson(Uint8List payload) {
     for (final byte in payload) {
       if (byte == 0x20 || byte == 0x0A || byte == 0x0D || byte == 0x09) {

@@ -11,7 +11,13 @@ import 'dart:typed_data';
 class XmMediaConverter {
   /// Converte [input] em [output] e retorna os bytes de vídeo gravados.
   static Future<int> convertToAnnexB(File input, File output) async {
-    final bytes = await input.readAsBytes();
+    final result = convertBytes(await input.readAsBytes());
+    await output.writeAsBytes(result);
+    return result.length;
+  }
+
+  /// Versão pura (sem I/O), adequada para rodar em outro isolate.
+  static Uint8List convertBytes(Uint8List bytes) {
     final builder = BytesBuilder(copy: false);
     var index = 0;
     while (index + 4 <= bytes.length) {
@@ -32,16 +38,22 @@ class XmMediaConverter {
         case 0xFC: // I-frame de vídeo
         case 0xFE: // JPEG
           headerLength = 16;
-          if (index + headerLength > bytes.length) return _finish(builder, output);
+          if (index + headerLength > bytes.length) {
+            return builder.takeBytes();
+          }
           payloadLength = header.getUint32(12, Endian.little);
         case 0xFD: // P-frame de vídeo
           headerLength = 8;
-          if (index + headerLength > bytes.length) return _finish(builder, output);
+          if (index + headerLength > bytes.length) {
+            return builder.takeBytes();
+          }
           payloadLength = header.getUint32(4, Endian.little);
         case 0xFA: // áudio
         case 0xF9: // informações
           headerLength = 8;
-          if (index + headerLength > bytes.length) return _finish(builder, output);
+          if (index + headerLength > bytes.length) {
+            return builder.takeBytes();
+          }
           payloadLength = header.getUint16(6, Endian.little);
         default:
           headerLength = 8;
@@ -49,19 +61,13 @@ class XmMediaConverter {
       }
       final end = index + headerLength + payloadLength;
       if (end > bytes.length || payloadLength < 0) {
-        return _finish(builder, output);
+        return builder.takeBytes();
       }
       if (type == 0xFC || type == 0xFD) {
         builder.add(bytes.sublist(index + headerLength, end));
       }
       index = end;
     }
-    return _finish(builder, output);
-  }
-
-  static Future<int> _finish(BytesBuilder builder, File output) async {
-    final result = builder.takeBytes();
-    await output.writeAsBytes(result);
-    return result.length;
+    return builder.takeBytes();
   }
 }

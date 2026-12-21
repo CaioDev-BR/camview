@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -159,14 +160,20 @@ class _SdCardScreenState extends State<SdCardScreen> {
     _previewError = null;
   }
 
+  int _generation = 0;
+
   Future<void> _selectFile(Map<String, dynamic> file) async {
-    if (_downloading != null) return;
     final fileName = file['FileName'] as String;
     final begin = DateTime.tryParse('${file['BeginTime']}');
     final end = DateTime.tryParse('${file['EndTime']}');
     if (begin == null || end == null) return;
     final client = _client;
     if (client == null) return;
+
+    final generation = ++_generation;
+    // Interrompe o carregamento anterior em vez de travar a lista.
+    client.cancelDownload();
+    bool stale() => !mounted || generation != _generation;
 
     final isVideo = fileName.toLowerCase().endsWith('.h264');
     final cache = _cacheDir ??= Directory(
@@ -196,11 +203,11 @@ class _SdCardScreenState extends State<SdCardScreen> {
           inactivityTimeout:
               isVideo ? const Duration(seconds: 30) : const Duration(seconds: 10),
           onProgress: (bytes) {
-            if (mounted) setState(() => _downloadedBytes = bytes);
+            if (!stale()) setState(() => _downloadedBytes = bytes);
           },
         );
       }
-      if (!mounted) return;
+      if (stale()) return;
       unawaited(
         LogService.instance.add(
           LogKind.download,
@@ -214,9 +221,18 @@ class _SdCardScreenState extends State<SdCardScreen> {
           '${_safe(fileName.split('/').last.replaceAll('.h264', ''))}.hevc',
         );
         if (!await converted.exists() || await converted.length() == 0) {
-          await XmMediaConverter.convertToAnnexB(raw, converted);
+          // Converte fora do isolate da interface para não travar o app.
+          final rawPath = raw.path;
+          final convertedPath = converted.path;
+          await Isolate.run(() {
+            final video = XmMediaConverter.convertBytes(
+              File(rawPath).readAsBytesSync(),
+            );
+            File(convertedPath).writeAsBytesSync(video);
+            return video.length;
+          });
         }
-        if (!mounted) return;
+        if (stale()) return;
         final player = Player();
         final controller = VideoController(player);
         setState(() {
@@ -226,16 +242,16 @@ class _SdCardScreenState extends State<SdCardScreen> {
         });
         await player.open(Media(converted.path), play: true);
       } else {
-        if (!mounted) return;
+        if (stale()) return;
         setState(() => _previewPhoto = raw);
       }
     } catch (e) {
-      if (!mounted) return;
+      if (stale()) return;
       setState(() => _previewError = isVideo
           ? 'Falha ao carregar: $e'
           : 'Esta câmera não envia fotos do cartão SD pelo protocolo local.');
     } finally {
-      if (mounted) setState(() => _downloading = null);
+      if (!stale()) setState(() => _downloading = null);
     }
   }
 
@@ -392,6 +408,11 @@ class _SdCardScreenState extends State<SdCardScreen> {
               'Carregando ${_bytes(_downloadedBytes)}',
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => _client?.cancelDownload(),
+              child: const Text('Cancelar'),
+            ),
           ],
         ),
       );
@@ -519,7 +540,13 @@ class _SdCardScreenState extends State<SdCardScreen> {
       child: ListTile(
         dense: true,
         selected: selected,
-        onTap: _downloading == null ? () => _selectFile(file) : null,
+        onTap: () {
+          if (_downloading == fileName) {
+            _client?.cancelDownload();
+          } else {
+            unawaited(_selectFile(file));
+          }
+        },
         leading: Icon(
           isVideo ? Icons.play_circle_outline : Icons.image_outlined,
           color: isVideo ? Colors.redAccent : Colors.lightBlueAccent,
