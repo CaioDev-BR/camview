@@ -33,7 +33,8 @@ Future<void> main(List<String> args) async {
     stdout.writeln('videos: ${videos.length}');
     for (final file in videos.take(8)) {
       stdout.writeln('  ${file['FileName']} | ${file['BeginTime']} -> '
-          '${file['EndTime']} | ${file['FileSize']}');
+          '${file['EndTime']} | FileLength=${file['FileLength']} '
+          '(${file['FileLength'].runtimeType})');
     }
     if (videos.isNotEmpty) {
       stdout.writeln('campos: ${videos.first.keys.join(', ')}');

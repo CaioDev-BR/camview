@@ -154,7 +154,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
     setState(() {
       _downloading = fileName;
       _downloadedBytes = 0;
-      _totalBytes = (file['FileLength'] as num?)?.toInt() ?? 0;
+      _totalBytes = 0;
     });
 
     try {
@@ -353,7 +353,6 @@ class _SdCardScreenState extends State<SdCardScreen> {
     final fileName = '${file['FileName']}';
     final isVideo = fileName.toLowerCase().endsWith('.h264');
     final isMotion = fileName.contains('[M]');
-    final length = (file['FileLength'] as num?)?.toInt() ?? 0;
     final downloading = _downloading == fileName;
     final progress = downloading && _totalBytes > 0
         ? (_downloadedBytes / _totalBytes).clamp(0.0, 1.0)
@@ -378,22 +377,30 @@ class _SdCardScreenState extends State<SdCardScreen> {
               )
             : Text(
                 [
-                  if (length > 0) _bytes(length),
+                  _duration(file),
                   fileName.split('/').last,
-                ].join(' · '),
+                ].where((e) => e.isNotEmpty).join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 11),
               ),
         trailing: downloading
             ? Text(
-                _totalBytes > 0
-                    ? '${(_downloadedBytes / _totalBytes * 100).clamp(0, 100).toStringAsFixed(0)}%'
-                    : _bytes(_downloadedBytes),
+                _bytes(_downloadedBytes),
                 style: const TextStyle(fontSize: 12),
               )
             : Icon(isVideo ? Icons.download : Icons.visibility_outlined),
       ),
     );
+  }
+
+  String _duration(Map<String, dynamic> file) {
+    final begin = DateTime.tryParse('${file['BeginTime']}');
+    final end = DateTime.tryParse('${file['EndTime']}');
+    if (begin == null || end == null) return '';
+    final seconds = end.difference(begin).inSeconds;
+    if (seconds <= 0) return '';
+    final minutes = seconds ~/ 60;
+    return minutes > 0 ? '${minutes}min' : '${seconds}s';
   }
 }

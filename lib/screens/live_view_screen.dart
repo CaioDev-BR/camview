@@ -28,6 +28,7 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
   late final Player _player;
   late final VideoController _videoController;
   late int _lens;
+  final TransformationController _transform = TransformationController();
 
   StreamSubscription<String>? _errorSub;
   StreamSubscription<bool>? _bufferingSub;
@@ -35,6 +36,7 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
 
   DvripClient? _dvrip;
   bool _dvripOnline = false;
+  final GlobalKey _videoKey = GlobalKey();
 
   bool _muted = false;
   bool _showPtz = false;
@@ -68,6 +70,7 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     _dvrip?.close();
     _errorSub?.cancel();
     _bufferingSub?.cancel();
+    _transform.dispose();
     _player.dispose();
     super.dispose();
   }
@@ -224,12 +227,32 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
   }
 
   Future<void> _ptz(String command, bool start) async {
+    if (command == 'ZoomTile' || command == 'ZoomWide') {
+      if (start) _zoomBy(command == 'ZoomTile' ? 1.5 : 1 / 1.5);
+      return;
+    }
     final client = _dvrip;
     if (client == null || !_dvripOnline) {
       _snack('Controle PTZ indisponível: câmera não respondeu ao DVRIP');
       return;
     }
     await client.ptz(command, preset: start ? 65535 : -1);
+  }
+
+  /// Zoom digital centralizado. Também pode ser feito com pinça (celular)
+  /// ou scroll do mouse sobre o vídeo.
+  void _zoomBy(double factor) {
+    final scale = _transform.value.getMaxScaleOnAxis();
+    final next = (scale * factor).clamp(1.0, 6.0);
+    if (next == scale) return;
+    final box =
+        _videoKey.currentContext?.findRenderObject() as RenderBox?;
+    final center = box == null ? Offset.zero : box.size.center(Offset.zero);
+    _transform.value = Matrix4.identity()
+      ..setEntry(0, 0, next)
+      ..setEntry(1, 1, next)
+      ..setEntry(0, 3, center.dx * (1 - next))
+      ..setEntry(1, 3, center.dy * (1 - next));
   }
 
   void _snack(String message) {
@@ -273,10 +296,16 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: LensView(
-                      controller: _videoController,
-                      lens: _lens,
-                      lenses: widget.camera.lenses.clamp(1, 2),
+                    child: InteractiveViewer(
+                      key: _videoKey,
+                      transformationController: _transform,
+                      minScale: 1,
+                      maxScale: 6,
+                      child: LensView(
+                        controller: _videoController,
+                        lens: _lens,
+                        lenses: widget.camera.lenses.clamp(1, 2),
+                      ),
                     ),
                   ),
                   if (_buffering)

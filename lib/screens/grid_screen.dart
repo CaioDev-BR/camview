@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
@@ -33,6 +34,9 @@ class _GridScreenState extends State<GridScreen> {
 
   final List<_GridSlot> _slots = [];
 
+  /// No computador usamos o stream principal (HD); no celular, o leve.
+  bool _hd = Platform.isWindows;
+
   @override
   void initState() {
     super.initState();
@@ -54,9 +58,14 @@ class _GridScreenState extends State<GridScreen> {
     }
     await slot.player.setVolume(0);
     await slot.player.open(
-      Media(slot.camera.rtspUrl(main: false)),
+      Media(slot.camera.rtspUrl(main: _hd)),
       play: true,
     );
+  }
+
+  Future<void> _toggleQuality() async {
+    setState(() => _hd = !_hd);
+    await _reconnectAll();
   }
 
   Future<void> _reconnectAll() async {
@@ -79,6 +88,14 @@ class _GridScreenState extends State<GridScreen> {
       appBar: AppBar(
         title: const Text('Grade'),
         actions: [
+          IconButton(
+            tooltip: _hd ? 'Qualidade HD (toque para SD)' : 'Qualidade SD (toque para HD)',
+            icon: Icon(
+              Icons.high_quality,
+              color: _hd ? Theme.of(context).colorScheme.primary : null,
+            ),
+            onPressed: _toggleQuality,
+          ),
           IconButton(
             tooltip: 'Reconectar',
             icon: const Icon(Icons.refresh),
