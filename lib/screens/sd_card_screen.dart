@@ -9,6 +9,7 @@ import '../models/camera.dart';
 import '../services/dvrip_client.dart';
 import '../services/log_service.dart';
 import '../services/xm_media.dart';
+import '../widgets/player_controls.dart';
 import 'local_playback_screen.dart';
 
 /// Navega pelas gravações e fotos do cartão SD da câmera.
@@ -42,6 +43,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
   VideoController? _previewController;
   File? _previewVideoFile;
   String? _previewError;
+  bool _previewIsMotion = false;
 
   @override
   void initState() {
@@ -181,6 +183,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
       _selectedName = fileName;
       _downloading = fileName;
       _downloadedBytes = 0;
+      _previewIsMotion = fileName.contains('[M]');
     });
 
     try {
@@ -400,7 +403,26 @@ class _SdCardScreenState extends State<SdCardScreen> {
         ),
       );
     } else if (_previewController != null) {
-      content = Video(controller: _previewController!);
+      content = Stack(
+        fit: StackFit.expand,
+        children: [
+          Video(
+            controller: _previewController!,
+            controls: NoVideoControls,
+          ),
+          Positioned(
+            left: 8,
+            right: 8,
+            bottom: 8,
+            child: PlayerControls(
+              player: _previewPlayer!,
+              motionAt: _previewIsMotion
+                  ? const [Duration.zero]
+                  : const [],
+            ),
+          ),
+        ],
+      );
     } else if (_previewPhoto != null) {
       content = InteractiveViewer(
         maxScale: 6,
@@ -459,6 +481,9 @@ class _SdCardScreenState extends State<SdCardScreen> {
                         builder: (_) => LocalPlaybackScreen(
                           file: _previewVideoFile!,
                           title: widget.camera.name,
+                          motionAt: _previewIsMotion
+                              ? const [Duration.zero]
+                              : const [],
                         ),
                       ),
                     ),

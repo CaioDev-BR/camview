@@ -5,16 +5,22 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+import '../widgets/player_controls.dart';
+
 /// Reproduz um arquivo baixado do cartão SD da câmera.
 class LocalPlaybackScreen extends StatefulWidget {
   const LocalPlaybackScreen({
     super.key,
     required this.file,
     required this.title,
+    this.motionAt = const [],
   });
 
   final File file;
   final String title;
+
+  /// Momentos de detecção de movimento marcados na linha do tempo.
+  final List<Duration> motionAt;
 
   @override
   State<LocalPlaybackScreen> createState() => _LocalPlaybackScreenState();
@@ -58,8 +64,20 @@ class _LocalPlaybackScreenState extends State<LocalPlaybackScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: Center(
-        child: Video(controller: _controller),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Video(controller: _controller, controls: NoVideoControls),
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 12,
+            child: PlayerControls(
+              player: _player,
+              motionAt: widget.motionAt,
+            ),
+          ),
+        ],
       ),
     );
   }
