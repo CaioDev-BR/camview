@@ -53,6 +53,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
   File? _previewVideoFile;
   String? _previewError;
   bool _previewIsMotion = false;
+  String _stage = '';
 
   @override
   void initState() {
@@ -209,6 +210,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
       _downloading = fileName;
       _downloadedBytes = 0;
       _previewIsMotion = fileName.contains('[M]');
+      _stage = 'Baixando';
     });
 
     try {
@@ -245,6 +247,9 @@ class _SdCardScreenState extends State<SdCardScreen> {
           '${_safe(fileName.split('/').last.replaceAll('.h264', ''))}.hevc',
         );
         if (!await converted.exists() || await converted.length() == 0) {
+          if (mounted && !stale()) {
+            setState(() => _stage = 'Convertendo vídeo');
+          }
           // Converte fora do isolate da interface para não travar o app.
           final rawPath = raw.path;
           final convertedPath = converted.path;
@@ -257,6 +262,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
           });
         }
         if (stale()) return;
+        setState(() => _stage = 'Abrindo player');
         final player = Player();
         final controller = VideoController(player);
         setState(() {
@@ -271,6 +277,10 @@ class _SdCardScreenState extends State<SdCardScreen> {
       }
     } catch (e) {
       if (stale()) return;
+      unawaited(
+        LogService.instance.add(LogKind.error, 'SD: $e',
+            camera: widget.camera.name),
+      );
       setState(() => _previewError = isVideo
           ? 'Falha ao carregar: $e'
           : 'Esta câmera não envia fotos do cartão SD pelo protocolo local.');
@@ -438,7 +448,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
             const CircularProgressIndicator(),
             const SizedBox(height: 12),
             Text(
-              'Carregando ${_bytes(_downloadedBytes)}',
+              '$_stage ${_bytes(_downloadedBytes)}',
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
             const SizedBox(height: 8),

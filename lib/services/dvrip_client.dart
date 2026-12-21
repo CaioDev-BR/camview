@@ -382,11 +382,14 @@ class DvripClient {
     Duration inactivityTimeout = const Duration(seconds: 30),
   }) async {
     // Um download anterior pode estar se encerrando: pede para parar e
-    // espera a limpeza antes de reutilizar o canal.
+    // espera a limpeza (com limite, para nunca travar o próximo).
     final closing = _downloadClosed;
     if (closing != null && !closing.isCompleted) {
       cancelDownload();
-      await closing.future;
+      await closing.future.timeout(
+        const Duration(seconds: 3),
+        onTimeout: () {},
+      );
     }
     final socket = _socket;
     if (socket == null) throw StateError('Não conectado à câmera');
@@ -471,6 +474,9 @@ class DvripClient {
       _downloadProgress = null;
       _downloadWatchdog?.cancel();
       _downloadWatchdog = null;
+      // Libera o próximo download antes de qualquer await que possa travar.
+      if (identical(_downloadClosed, closed)) _downloadClosed = null;
+      if (!closed.isCompleted) closed.complete();
       try {
         await sink.close();
       } catch (_) {}
@@ -495,8 +501,6 @@ class DvripClient {
           });
         } catch (_) {}
       }
-      if (identical(_downloadClosed, closed)) _downloadClosed = null;
-      if (!closed.isCompleted) closed.complete();
     }
   }
 
