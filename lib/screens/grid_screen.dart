@@ -42,7 +42,9 @@ class _GridScreenState extends State<GridScreen> {
   static const _maxTiles = 9;
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  final List<_GridSlot> _slots = [];
+
+  /// Posições da grade (ordem linha a linha); nulo = quadro vazio.
+  final List<_GridSlot?> _slots = [];
   final Set<String> _captured = {};
 
   late int _layout;
@@ -66,27 +68,65 @@ class _GridScreenState extends State<GridScreen> {
   bool _isSelected(String id) => _selected == null || _selected!.contains(id);
 
   void _fillSlots() {
+    _slots.clear();
     final cameras = widget.store.cameras
         .where((camera) => _isSelected(camera.id))
         .toList();
-    for (final camera in cameras) {
+    final columns = _layout == 1 ? 1 : (_layout <= 4 ? 2 : 3);
+    final rows = _layout == 1 ? 1 : (_layout <= 4 ? 2 : 3);
+    final slots = List<_GridSlot?>.filled(_layout, null);
+
+    if (_layout == 1) {
+      if (cameras.isNotEmpty) {
+        final camera = cameras.first;
+        slots[0] = _GridSlot(
+          camera: camera,
+          lens: camera.lenses > 1 ? -1 : 0,
+        );
+      }
+      _slots.addAll(slots);
+      return;
+    }
+
+    // Mantém cada câmera empilhada em uma coluna (lente 1 em cima, 2 embaixo),
+    // exatamente como o par físico do hardware.
+    var cameraIndex = 0;
+    for (var c = 0; c < columns && cameraIndex < cameras.length; c++) {
+      final camera = cameras[cameraIndex];
       final lenses = camera.lenses.clamp(1, 2);
-      for (var lens = 0; lens < lenses && _slots.length < _layout; lens++) {
-        _slots.add(_GridSlot(camera: camera, lens: lens));
+      if (lenses > rows) break;
+      for (var r = 0; r < lenses; r++) {
+        slots[r * columns + c] = _GridSlot(camera: camera, lens: r);
+      }
+      cameraIndex++;
+    }
+
+    // Câmeras restantes ocupam as posições livres.
+    final free = [
+      for (var i = 0; i < slots.length; i++)
+        if (slots[i] == null) i,
+    ];
+    var f = 0;
+    for (var i = cameraIndex; i < cameras.length && f < free.length; i++) {
+      final camera = cameras[i];
+      final lenses = camera.lenses.clamp(1, 2);
+      for (var lens = 0; lens < lenses && f < free.length; lens++) {
+        slots[free[f++]] = _GridSlot(camera: camera, lens: lens);
       }
     }
+    _slots.addAll(slots);
   }
 
   void _startSlots() {
     if (!AppSettings.instance.autoConnect) return;
-    for (final slot in _slots) {
+    for (final slot in _slots.whereType<_GridSlot>()) {
       slot.started = true;
       unawaited(_open(slot));
     }
   }
 
   Future<void> _rebuildSlots() async {
-    for (final slot in _slots) {
+    for (final slot in _slots.whereType<_GridSlot>()) {
       await slot.player.dispose();
     }
     _slots.clear();
@@ -115,7 +155,7 @@ class _GridScreenState extends State<GridScreen> {
   }
 
   Future<void> _reconnectAll() async {
-    for (final slot in _slots) {
+    for (final slot in _slots.whereType<_GridSlot>()) {
       await _open(slot);
     }
   }
@@ -253,7 +293,7 @@ class _GridScreenState extends State<GridScreen> {
 
   @override
   void dispose() {
-    for (final slot in _slots) {
+    for (final slot in _slots.whereType<_GridSlot>()) {
       slot.player.dispose();
     }
     super.dispose();
@@ -367,7 +407,7 @@ class _GridScreenState extends State<GridScreen> {
           for (final option in const [1, 4, 9]) _layoutButton(option),
           const Spacer(),
           Text(
-            '${_slots.length} de $_layout visões',
+            '${_slots.whereType<_GridSlot>().length} de $_layout visões',
             style: Theme.of(context)
                 .textTheme
                 .bodySmall
@@ -513,8 +553,8 @@ class _GridScreenState extends State<GridScreen> {
   }
 
   Widget _tile(int index) {
-    if (index >= _slots.length) return _emptyTile();
-    final slot = _slots[index];
+    final slot = index < _slots.length ? _slots[index] : null;
+    if (slot == null) return _emptyTile();
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: Container(

@@ -2,10 +2,18 @@ import 'package:material_ui/material_ui.dart';
 
 /// Direcional PTZ: pressionar inicia o movimento, soltar para.
 class PtzPad extends StatelessWidget {
-  const PtzPad({super.key, required this.enabled, required this.onCommand});
+  const PtzPad({
+    super.key,
+    required this.enabled,
+    required this.onCommand,
+    this.onHome,
+    this.onSetHome,
+  });
 
   final bool enabled;
   final void Function(String command, bool start) onCommand;
+  final VoidCallback? onHome;
+  final VoidCallback? onSetHome;
 
   static const _size = 52.0;
 
@@ -22,7 +30,7 @@ class PtzPad extends StatelessWidget {
         const SizedBox(height: 6),
         _row([
           _button(Icons.west, 'DirectionLeft'),
-          _center(context),
+          _home(context),
           _button(Icons.east, 'DirectionRight'),
         ]),
         const SizedBox(height: 6),
@@ -56,17 +64,30 @@ class PtzPad extends StatelessWidget {
     );
   }
 
-  Widget _center(BuildContext context) {
+  Widget _home(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: _size,
-      height: _size,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(12),
+    return GestureDetector(
+      onTap: enabled ? onHome : null,
+      onLongPress: enabled ? onSetHome : null,
+      child: Tooltip(
+        message: 'Voltar à posição inicial\n(segure para definir a posição atual)',
+        child: Container(
+          width: _size,
+          height: _size,
+          decoration: BoxDecoration(
+            color: scheme.primary.withValues(alpha: enabled ? 0.14 : 0.05),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: scheme.primary.withValues(alpha: enabled ? 0.4 : 0.15),
+            ),
+          ),
+          child: Icon(
+            Icons.home_outlined,
+            color: enabled ? scheme.primary : scheme.onSurfaceVariant,
+            size: 22,
+          ),
+        ),
       ),
-      child: Icon(Icons.videocam_outlined,
-          color: scheme.onSurfaceVariant, size: 22),
     );
   }
 

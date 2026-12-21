@@ -251,6 +251,30 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     await client.ptz(command, preset: start ? 65535 : -1);
   }
 
+  /// Volta para a posição inicial (preset 1, convenção das câmeras XM).
+  Future<void> _goHome() async {
+    final client = _dvrip;
+    if (client == null || !_dvripOnline) {
+      _snack('Controle PTZ indisponível: câmera não respondeu ao DVRIP');
+      return;
+    }
+    final ok = await client.ptz('GotoPreset', preset: 1);
+    if (!ok) _snack('A câmera não aceitou voltar à posição inicial');
+  }
+
+  /// Define a posição atual como inicial (preset 1).
+  Future<void> _setHome() async {
+    final client = _dvrip;
+    if (client == null || !_dvripOnline) {
+      _snack('Controle PTZ indisponível: câmera não respondeu ao DVRIP');
+      return;
+    }
+    final ok = await client.ptz('SetPreset', preset: 1);
+    _snack(ok
+        ? 'Posição atual definida como inicial'
+        : 'Não foi possível definir a posição');
+  }
+
   /// Zoom digital centralizado. Também pode ser feito com pinça (celular)
   /// ou scroll do mouse sobre o vídeo.
   void _zoomBy(double factor) {
@@ -553,7 +577,12 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          PtzPad(enabled: _dvripOnline, onCommand: _ptz),
+          PtzPad(
+            enabled: _dvripOnline,
+            onCommand: _ptz,
+            onHome: _goHome,
+            onSetHome: _setHome,
+          ),
         ],
       ),
     );
