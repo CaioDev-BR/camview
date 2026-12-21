@@ -36,6 +36,12 @@ class DvripClient {
       StreamController.broadcast();
   Future<void> _queue = Future<void>.value();
 
+  IOSink? _downloadSink;
+  Completer<void>? _downloadDone;
+  Timer? _downloadWatchdog;
+  void Function(int bytes)? _downloadProgress;
+  int _downloadedBytes = 0;
+
   /// Eventos de alarme enviados pela câmera (movimento, perda de vídeo...).
   Stream<Map<String, dynamic>> get alarms => _alarms.stream;
 
@@ -209,6 +215,23 @@ class DvripClient {
 
   void _handlePacket(int session, int msg, Uint8List payload) {
     if (session != 0) _lastHeaderSession = session;
+
+    // Durante um download do cartão SD, pacotes binários são gravados no
+    // arquivo; JSON continua sendo processado normalmente (keepalive etc).
+    if (_downloadSink != null) {
+      if (payload.isEmpty) {
+        _finishDownload();
+        return;
+      }
+      if (!_looksLikeJson(payload)) {
+        _downloadSink!.add(payload);
+        _downloadedBytes += payload.length;
+        _downloadProgress?.call(_downloadedBytes);
+        _resetDownloadWatchdog();
+        return;
+      }
+    }
+
     var body = payload;
     if (body.length >= 2 &&
         body[body.length - 2] == 0x0A &&
@@ -263,10 +286,185 @@ class DvripClient {
     }
   }
 
+  /// Lista arquivos do cartão SD entre [begin] e [end].
+  ///
+  /// [type] é `h264` para gravações e `jpg` para fotos.
+  Future<List<Map<String, dynamic>>> queryFiles({
+    required DateTime begin,
+    required DateTime end,
+    String type = 'h264',
+    int channel = 0,
+  }) async {
+    // A câmera devolve no máximo 64 arquivos por resposta: repete a consulta
+    // avançando o início até esgotar (limite de 512 para não travar).
+    final found = <String, Map<String, dynamic>>{};
+    var cursor = begin;
+    for (var page = 0; page < 8; page++) {
+      final reply = await _request(1440, {
+        'Name': 'OPFileQuery',
+        'SessionID': sessionHex,
+        'OPFileQuery': {
+          'BeginTime': _formatTime(cursor),
+          'Channel': channel,
+          'DriverTypeMask': '0x0000FFFF',
+          'EndTime': _formatTime(end),
+          'Event': '*',
+          'StreamType': '0x00000000',
+          'Type': type,
+        },
+      });
+      if (reply == null || reply['Ret'] != 100) break;
+      final list = reply['OPFileQuery'];
+      if (list is! List) break;
+      final items = list.whereType<Map<String, dynamic>>().toList();
+      for (final item in items) {
+        final name = item['FileName'];
+        if (name is String) found[name] = item;
+      }
+      if (items.length < 64) break;
+      final last = DateTime.tryParse('${items.last['BeginTime']}');
+      if (last == null) break;
+      cursor = last.add(const Duration(seconds: 1));
+      if (cursor.isAfter(end)) break;
+    }
+    final result = found.values.toList()
+      ..sort((a, b) => '${a['BeginTime']}'.compareTo('${b['BeginTime']}'));
+    return result;
+  }
+
+  /// Baixa um arquivo do cartão SD da câmera para [targetPath].
+  ///
+  /// [fileName], [begin] e [end] vêm de [queryFiles].
+  Future<void> downloadFile({
+    required String fileName,
+    required DateTime begin,
+    required DateTime end,
+    required String targetPath,
+    void Function(int bytes)? onProgress,
+  }) async {
+    final socket = _socket;
+    if (socket == null) throw StateError('Não conectado à câmera');
+    if (_downloadSink != null) throw StateError('Já existe um download ativo');
+
+    final file = File(targetPath);
+    await file.parent.create(recursive: true);
+    final sink = file.openWrite();
+    final done = Completer<void>();
+    _downloadSink = sink;
+    _downloadDone = done;
+    _downloadProgress = onProgress;
+    _downloadedBytes = 0;
+    _resetDownloadWatchdog();
+
+    final parameters = {
+      'PlayMode': 'ByName',
+      'FileName': fileName,
+      'StreamType': 0,
+      'Value': 0,
+      'TransMode': 'TCP',
+    };
+    final beginText = _formatTime(begin);
+    final endText = _formatTime(end);
+
+    try {
+      final claim = await _request(1424, {
+        'Name': 'OPPlayBack',
+        'SessionID': sessionHex,
+        'OPPlayBack': {
+          'Action': 'Claim',
+          'Parameter': parameters,
+          'StartTime': beginText,
+          'EndTime': endText,
+        },
+      });
+      if (claim == null || claim['Ret'] != 100) {
+        throw StateError('A câmera não autorizou o download');
+      }
+      _writePacket(socket, 1420, {
+        'Name': 'OPPlayBack',
+        'SessionID': sessionHex,
+        'OPPlayBack': {
+          'Action': 'DownloadStart',
+          'Parameter': parameters,
+          'StartTime': beginText,
+          'EndTime': endText,
+        },
+      });
+      await done.future;
+    } finally {
+      _downloadSink = null;
+      _downloadDone = null;
+      _downloadProgress = null;
+      _downloadWatchdog?.cancel();
+      _downloadWatchdog = null;
+      await sink.close();
+      if (_socket != null) {
+        try {
+          _writePacket(_socket!, 1420, {
+            'Name': 'OPPlayBack',
+            'SessionID': sessionHex,
+            'OPPlayBack': {
+              'Action': 'DownloadStop',
+              'Parameter': {
+                'FileName': fileName,
+                'PlayMode': 'ByName',
+                'StreamType': 0,
+                'TransMode': 'TCP',
+                'Channel': 0,
+                'Value': 0,
+              },
+              'StartTime': beginText,
+              'EndTime': endText,
+            },
+          });
+        } catch (_) {}
+      }
+    }
+  }
+
+  static bool _looksLikeJson(Uint8List payload) {
+    for (final byte in payload) {
+      if (byte == 0x20 || byte == 0x0A || byte == 0x0D || byte == 0x09) {
+        continue;
+      }
+      return byte == 0x7B; // '{'
+    }
+    return false;
+  }
+
+  void _resetDownloadWatchdog() {
+    _downloadWatchdog?.cancel();
+    _downloadWatchdog = Timer(const Duration(seconds: 30), () {
+      final done = _downloadDone;
+      if (done != null && !done.isCompleted) {
+        done.completeError(
+          TimeoutException('Download parou de receber dados'),
+        );
+      }
+    });
+  }
+
+  void _finishDownload() {
+    _downloadWatchdog?.cancel();
+    final done = _downloadDone;
+    if (done != null && !done.isCompleted) done.complete();
+  }
+
+  static String _formatTime(DateTime time) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${time.year}-${two(time.month)}-${two(time.day)} '
+        '${two(time.hour)}:${two(time.minute)}:${two(time.second)}';
+  }
+
   void close() {
     _disposed = true;
     _keepAliveTimer?.cancel();
     _keepAliveTimer = null;
+    _downloadWatchdog?.cancel();
+    final download = _downloadDone;
+    if (download != null && !download.isCompleted) {
+      download.completeError(StateError('Conexão encerrada'));
+    }
     try {
       _socket?.destroy();
     } catch (_) {}

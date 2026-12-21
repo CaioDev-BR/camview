@@ -29,6 +29,13 @@ Future<void> main(List<String> args) async {
     final info = await client.getInfo('General');
     stdout.writeln('General: Ret=${info?['Ret']}');
 
+    final encode = await client.getInfo('Simplify.Encode');
+    if (encode != null && encode['Ret'] == 100) {
+      stdout.writeln('Simplify.Encode: ${encode['Simplify.Encode']}');
+    } else {
+      stdout.writeln('Simplify.Encode: Ret=${encode?['Ret']}');
+    }
+
     final subscribed = await client.subscribeAlarms();
     stdout.writeln('alarmes: $subscribed');
     client.alarms.listen((event) => stdout.writeln('ALARME: $event'));

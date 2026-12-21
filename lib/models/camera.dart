@@ -10,6 +10,7 @@ class CameraConfig {
     required this.password,
     this.channel = 0,
     this.mainStream = true,
+    this.lenses = 1,
   });
 
   final String id;
@@ -21,6 +22,10 @@ class CameraConfig {
   String password;
   int channel;
   bool mainStream;
+
+  /// Quantidade de lentes. Câmeras duplas empilham as duas imagens
+  /// verticalmente em um único stream RTSP (ex.: 2304x2592 = 2 x 2304x1296).
+  int lenses;
 
   /// URL RTSP no formato nativo das câmeras Xiongmai.
   ///
@@ -41,6 +46,7 @@ class CameraConfig {
     String? password,
     int? channel,
     bool? mainStream,
+    int? lenses,
   }) {
     return CameraConfig(
       id: id,
@@ -52,6 +58,7 @@ class CameraConfig {
       password: password ?? this.password,
       channel: channel ?? this.channel,
       mainStream: mainStream ?? this.mainStream,
+      lenses: lenses ?? this.lenses,
     );
   }
 
@@ -65,6 +72,7 @@ class CameraConfig {
         'password': password,
         'channel': channel,
         'mainStream': mainStream,
+        'lenses': lenses,
       };
 
   factory CameraConfig.fromJson(Map<String, dynamic> json) => CameraConfig(
@@ -77,5 +85,6 @@ class CameraConfig {
         password: json['password'] as String? ?? '',
         channel: (json['channel'] as num?)?.toInt() ?? 0,
         mainStream: json['mainStream'] as bool? ?? true,
+        lenses: (json['lenses'] as num?)?.toInt() ?? 1,
       );
 }

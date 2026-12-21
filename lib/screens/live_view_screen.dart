@@ -8,12 +8,17 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/camera.dart';
 import '../services/dvrip_client.dart';
+import '../widgets/lens_view.dart';
 import '../widgets/ptz_pad.dart';
+import 'sd_card_screen.dart';
 
 class LiveViewScreen extends StatefulWidget {
-  const LiveViewScreen({super.key, required this.camera});
+  const LiveViewScreen({super.key, required this.camera, this.initialLens = -1});
 
   final CameraConfig camera;
+
+  /// Lente exibida ao abrir: -1 stream completo, 0..n-1 lente específica.
+  final int initialLens;
 
   @override
   State<LiveViewScreen> createState() => _LiveViewScreenState();
@@ -22,7 +27,7 @@ class LiveViewScreen extends StatefulWidget {
 class _LiveViewScreenState extends State<LiveViewScreen> {
   late final Player _player;
   late final VideoController _videoController;
-  final GlobalKey<VideoState> _videoKey = GlobalKey<VideoState>();
+  late int _lens;
 
   StreamSubscription<String>? _errorSub;
   StreamSubscription<bool>? _bufferingSub;
@@ -43,6 +48,9 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
   void initState() {
     super.initState();
     _mainStream = widget.camera.mainStream;
+    _lens = widget.initialLens
+        .clamp(-1, widget.camera.lenses - 1)
+        .toInt();
     _player = Player();
     _videoController = VideoController(_player);
     _errorSub = _player.stream.error.listen(_onPlayerError);
@@ -250,28 +258,9 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
         title: Text(widget.camera.name),
         actions: [
           IconButton(
-            tooltip: _muted ? 'Ativar som' : 'Silenciar',
-            icon: Icon(_muted ? Icons.volume_off : Icons.volume_up),
-            onPressed: _toggleMute,
-          ),
-          IconButton(
-            tooltip: 'Snapshot',
-            icon: const Icon(Icons.photo_camera_outlined),
-            onPressed: _snapshot,
-          ),
-          IconButton(
-            tooltip: recording ? 'Parar gravação' : 'Gravar',
-            icon: Icon(
-              recording ? Icons.stop_circle : Icons.fiber_manual_record,
-              color: recording ? Colors.redAccent : null,
-            ),
-            onPressed: _toggleRecording,
-          ),
-          IconButton(
-            tooltip: 'PTZ',
-            isSelected: _showPtz,
-            icon: const Icon(Icons.tune),
-            onPressed: () => setState(() => _showPtz = !_showPtz),
+            tooltip: 'Reconectar',
+            icon: const Icon(Icons.refresh),
+            onPressed: _retry,
           ),
           const SizedBox(width: 8),
         ],
@@ -284,11 +273,10 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: Video(
-                      key: _videoKey,
+                    child: LensView(
                       controller: _videoController,
-                      controls: NoVideoControls,
-                      fit: BoxFit.contain,
+                      lens: _lens,
+                      lenses: widget.camera.lenses.clamp(1, 2),
                     ),
                   ),
                   if (_buffering)
@@ -299,12 +287,6 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
                     child: Row(
                       children: [
                         _liveChip(),
-                        const SizedBox(width: 8),
-                        _chipButton(
-                          label: _mainStream ? 'HD' : 'SD',
-                          icon: Icons.high_quality_outlined,
-                          onTap: _toggleStream,
-                        ),
                         if (_dvripOnline) ...[
                           const SizedBox(width: 8),
                           _chip(
@@ -338,6 +320,8 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
               ),
             ),
           ),
+          if (widget.camera.lenses > 1) _lensSelector(),
+          _controlBar(),
           if (_showPtz) _ptzPanel(scheme),
         ],
       ),
@@ -349,6 +333,36 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
       label: _buffering ? 'CONECTANDO' : 'AO VIVO',
       color: _buffering ? Colors.amber : Colors.redAccent,
       icon: _buffering ? Icons.hourglass_top : Icons.circle,
+    );
+  }
+
+  Widget _lensSelector() {
+    final lenses = widget.camera.lenses.clamp(1, 2);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      color: const Color(0xFF121618),
+      child: Row(
+        children: [
+          Text('Visão:', style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(width: 10),
+          _lensChip('Completa', -1),
+          for (var i = 0; i < lenses; i++) ...[
+            const SizedBox(width: 6),
+            _lensChip('Lente ${i + 1}', i),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _lensChip(String label, int value) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: _lens == value,
+      onSelected: (_) => setState(() => _lens = value),
+      visualDensity: VisualDensity.compact,
+      labelStyle: const TextStyle(fontSize: 12),
     );
   }
 
@@ -383,18 +397,90 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     );
   }
 
-  Widget _chipButton({
-    required String label,
+  Widget _controlBar() {
+    final recording = _recordingPath != null;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFF121618),
+        border: Border(top: BorderSide(color: Color(0xFF21272B))),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            _controlButton(
+              icon: _muted ? Icons.volume_off : Icons.volume_up,
+              label: _muted ? 'Mudo' : 'Som',
+              onTap: _toggleMute,
+            ),
+            _controlButton(
+              icon: Icons.high_quality_outlined,
+              label: _mainStream ? 'HD' : 'SD',
+              onTap: _toggleStream,
+            ),
+            _controlButton(
+              icon: Icons.photo_camera_outlined,
+              label: 'Foto',
+              onTap: _snapshot,
+            ),
+            _controlButton(
+              icon: recording ? Icons.stop_circle : Icons.fiber_manual_record,
+              label: recording ? 'Parar' : 'Gravar',
+              color: recording ? Colors.redAccent : null,
+              onTap: _toggleRecording,
+            ),
+            _controlButton(
+              icon: Icons.tune,
+              label: 'PTZ',
+              selected: _showPtz,
+              onTap: () => setState(() => _showPtz = !_showPtz),
+            ),
+            _controlButton(
+              icon: Icons.sd_card_outlined,
+              label: 'Cartão SD',
+              onTap: _openSd,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _controlButton({
     required IconData icon,
+    required String label,
     required VoidCallback onTap,
+    Color? color,
+    bool selected = false,
   }) {
+    final scheme = Theme.of(context).colorScheme;
+    final tint = color ?? (selected ? scheme.primary : scheme.onSurfaceVariant);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: _chip(
-        label: label,
-        color: Colors.white70,
-        icon: icon,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        width: 72,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 22, color: tint),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(fontSize: 10, color: tint),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openSd() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SdCardScreen(camera: widget.camera),
       ),
     );
   }

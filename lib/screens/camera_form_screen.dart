@@ -30,6 +30,7 @@ class _CameraFormScreenState extends State<CameraFormScreen> {
   bool _mainStream = true;
   bool _showPassword = false;
   bool _testing = false;
+  int _lenses = 1;
 
   @override
   void initState() {
@@ -43,6 +44,7 @@ class _CameraFormScreenState extends State<CameraFormScreen> {
     _password = TextEditingController(text: c?.password ?? '');
     _channel = TextEditingController(text: '${c?.channel ?? 0}');
     _mainStream = c?.mainStream ?? true;
+    _lenses = c?.lenses ?? 1;
   }
 
   @override
@@ -71,6 +73,7 @@ class _CameraFormScreenState extends State<CameraFormScreen> {
       password: _password.text,
       channel: int.tryParse(_channel.text.trim()) ?? 0,
       mainStream: _mainStream,
+      lenses: _lenses,
     );
     if (existing == null) {
       await widget.store.add(camera);
@@ -255,6 +258,20 @@ class _CameraFormScreenState extends State<CameraFormScreen> {
                       'Desligado usa o stream secundário, mais leve'),
                   value: _mainStream,
                   onChanged: (v) => setState(() => _mainStream = v),
+                ),
+                DropdownButtonFormField<int>(
+                  initialValue: _lenses,
+                  decoration: const InputDecoration(
+                    labelText: 'Lentes',
+                    prefixIcon: Icon(Icons.camera_outlined),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                        value: 1, child: Text('1 - câmera simples')),
+                    DropdownMenuItem(
+                        value: 2, child: Text('2 - câmera dupla')),
+                  ],
+                  onChanged: (v) => setState(() => _lenses = v ?? 1),
                 ),
                 const SizedBox(height: 20),
                 OutlinedButton.icon(

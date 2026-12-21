@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/camera.dart';
 import '../services/camera_store.dart';
 import 'camera_form_screen.dart';
+import 'grid_screen.dart';
 import 'live_view_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -16,6 +17,15 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Minhas câmeras'),
         actions: [
+          IconButton(
+            tooltip: 'Grade 2x2',
+            icon: const Icon(Icons.grid_view),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => GridScreen(store: store),
+              ),
+            ),
+          ),
           IconButton(
             tooltip: 'Adicionar câmera',
             icon: const Icon(Icons.add),
@@ -33,11 +43,16 @@ class HomeScreen extends StatelessWidget {
           }
           return Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: ListView.separated(
+              constraints: const BoxConstraints(maxWidth: 1040),
+              child: GridView.builder(
                 padding: const EdgeInsets.all(16),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 480,
+                  mainAxisExtent: 210,
+                  crossAxisSpacing: 14,
+                  mainAxisSpacing: 14,
+                ),
                 itemCount: cameras.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, i) {
                   final camera = cameras[i];
                   return _CameraCard(
@@ -109,54 +124,131 @@ class _CameraCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
-          child: Row(
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(Icons.videocam_outlined,
-                    color: scheme.primary, size: 28),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      camera.name,
-                      style: Theme.of(context).textTheme.titleMedium,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Color(0xFF0E2A26), Color(0xFF11181B)],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${camera.host}:${camera.rtspPort} · canal ${camera.channel}'
-                      ' · ${camera.mainStream ? 'HD' : 'SD'}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
+                  ),
+                  Center(
+                    child: Icon(
+                      Icons.videocam_rounded,
+                      size: 58,
+                      color: scheme.primary.withValues(alpha: 0.30),
                     ),
-                  ],
-                ),
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Opções',
-                onSelected: (value) {
-                  if (value == 'edit') onEdit();
-                  if (value == 'delete') onDelete();
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Editar')),
-                  PopupMenuItem(value: 'delete', child: Text('Excluir')),
+                  ),
+                  Positioned(
+                    top: 10,
+                    left: 10,
+                    child: _pill(context, 'LAN', Icons.lan_outlined),
+                  ),
+                  if (camera.lenses > 1)
+                    Positioned(
+                      top: 10,
+                      right: 10,
+                      child: _pill(
+                        context,
+                        '${camera.lenses} lentes',
+                        Icons.camera_outlined,
+                      ),
+                    ),
+                  Positioned(
+                    bottom: 10,
+                    right: 10,
+                    child: Icon(
+                      Icons.play_circle_fill_rounded,
+                      size: 36,
+                      color: scheme.primary,
+                    ),
+                  ),
                 ],
               ),
-            ],
-          ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          camera.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${camera.host}:${camera.rtspPort}'
+                          ' · canal ${camera.channel}'
+                          ' · ${camera.mainStream ? 'HD' : 'SD'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Opções',
+                    onSelected: (value) {
+                      if (value == 'edit') onEdit();
+                      if (value == 'delete') onDelete();
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'edit', child: Text('Editar')),
+                      PopupMenuItem(value: 'delete', child: Text('Excluir')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _pill(BuildContext context, String text, IconData icon) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: scheme.primary),
+          const SizedBox(width: 4),
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 10,
+              color: scheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -174,9 +266,23 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.videocam_off_outlined,
-              size: 64, color: scheme.onSurfaceVariant),
-          const SizedBox(height: 16),
+          Container(
+            width: 96,
+            height: 96,
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: scheme.primary.withValues(alpha: 0.2),
+              ),
+            ),
+            child: Icon(
+              Icons.videocam_off_outlined,
+              size: 42,
+              color: scheme.primary,
+            ),
+          ),
+          const SizedBox(height: 18),
           Text(
             'Nenhuma câmera configurada',
             style: Theme.of(context).textTheme.titleMedium,
