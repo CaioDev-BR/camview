@@ -21,11 +21,23 @@ class AppSettings extends ChangeNotifier {
 
   int get gridLayout => (_values['gridLayout'] as num?)?.toInt() ?? 4;
 
+  /// Enquanto verdadeiro, o Monitor escolhe o layout conforme a quantidade
+  /// de câmeras visíveis (2 câmeras = 2x1 etc).
+  bool get gridLayoutAuto => _bool('gridLayoutAuto', true);
+
   List<String> get gridCameraIds =>
       (_values['gridCameraIds'] as List?)?.cast<String>() ?? const [];
 
   bool _bool(String key, bool fallback) =>
       _values[key] as bool? ?? fallback;
+
+  /// Preset usado como "posição inicial" de cada câmera.
+  int homePreset(String cameraId) =>
+      (_values['homePreset_$cameraId'] as num?)?.toInt() ?? 1;
+
+  /// Segundos sem comandos PTZ até a câmera voltar ao início (0 = desligado).
+  int autoReturnSeconds(String cameraId) =>
+      (_values['autoReturn_$cameraId'] as num?)?.toInt() ?? 300;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();

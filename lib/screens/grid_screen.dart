@@ -48,6 +48,7 @@ class _GridScreenState extends State<GridScreen> {
   final Set<String> _captured = {};
 
   late int _layout;
+  late bool _autoLayout;
   late bool _hd;
 
   /// Câmeras visíveis no monitor; `null` significa todas.
@@ -57,12 +58,25 @@ class _GridScreenState extends State<GridScreen> {
   void initState() {
     super.initState();
     final settings = AppSettings.instance;
-    _layout = settings.gridLayout.clamp(1, _maxTiles);
     _hd = settings.gridHd;
     final ids = settings.gridCameraIds;
     _selected = ids.isEmpty ? null : ids.toSet();
+    _autoLayout = settings.gridLayoutAuto;
+    _layout = _autoLayout
+        ? _autoLayoutFor(_visibleCameraCount)
+        : settings.gridLayout.clamp(1, _maxTiles);
     _fillSlots();
     _startSlots();
+  }
+
+  int get _visibleCameraCount =>
+      widget.store.cameras.where((c) => _isSelected(c.id)).length;
+
+  static int _autoLayoutFor(int count) {
+    if (count <= 1) return 1;
+    if (count == 2) return 2;
+    if (count <= 4) return 4;
+    return 9;
   }
 
   bool _isSelected(String id) => _selected == null || _selected!.contains(id);
@@ -132,8 +146,12 @@ class _GridScreenState extends State<GridScreen> {
   }
 
   Future<void> _setLayout(int value) async {
-    if (_layout == value) return;
-    setState(() => _layout = value);
+    if (_layout == value && !_autoLayout) return;
+    setState(() {
+      _autoLayout = false;
+      _layout = value;
+    });
+    await AppSettings.instance.setValue('gridLayoutAuto', false);
     await AppSettings.instance.setValue('gridLayout', value);
     await _rebuildSlots();
   }
@@ -151,6 +169,7 @@ class _GridScreenState extends State<GridScreen> {
       'gridCameraIds',
       _selected?.toList() ?? <String>[],
     );
+    if (_autoLayout) _layout = _autoLayoutFor(_visibleCameraCount);
     await _rebuildSlots();
   }
 
@@ -335,8 +354,10 @@ class _GridScreenState extends State<GridScreen> {
   }
 
   Widget _gridArea() {
-    final columns = _layout == 1 ? 1 : (_layout <= 4 ? 2 : 3);
-    final rows = _layout == 1 ? 1 : (_layout <= 4 ? 2 : 3);
+    final columns =
+        _layout == 1 ? 1 : (_layout == 2 ? 2 : (_layout <= 4 ? 2 : 3));
+    final rows =
+        _layout == 1 ? 1 : (_layout == 2 ? 1 : (_layout <= 4 ? 2 : 3));
     return Padding(
       padding: const EdgeInsets.all(10),
       child: Column(
@@ -369,7 +390,7 @@ class _GridScreenState extends State<GridScreen> {
       ),
       child: Row(
         children: [
-          for (final option in const [1, 4, 9]) _layoutButton(option),
+          for (final option in const [1, 2, 4, 9]) _layoutButton(option),
           const Spacer(),
           Text(
             '${_slots.whereType<_GridSlot>().length} de $_layout visões',
@@ -388,9 +409,11 @@ class _GridScreenState extends State<GridScreen> {
     final selected = _layout == option;
     final icon = option == 1
         ? Icons.crop_square
-        : option == 4
-            ? Icons.grid_view
-            : Icons.apps;
+        : option == 2
+            ? Icons.splitscreen
+            : option == 4
+                ? Icons.grid_view
+                : Icons.apps;
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: InkWell(
