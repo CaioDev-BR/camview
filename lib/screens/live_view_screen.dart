@@ -1,0 +1,434 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../models/camera.dart';
+import '../services/dvrip_client.dart';
+import '../widgets/ptz_pad.dart';
+
+class LiveViewScreen extends StatefulWidget {
+  const LiveViewScreen({super.key, required this.camera});
+
+  final CameraConfig camera;
+
+  @override
+  State<LiveViewScreen> createState() => _LiveViewScreenState();
+}
+
+class _LiveViewScreenState extends State<LiveViewScreen> {
+  late final Player _player;
+  late final VideoController _videoController;
+  final GlobalKey<VideoState> _videoKey = GlobalKey<VideoState>();
+
+  StreamSubscription<String>? _errorSub;
+  StreamSubscription<bool>? _bufferingSub;
+  StreamSubscription<Map<String, dynamic>>? _alarmSub;
+
+  DvripClient? _dvrip;
+  bool _dvripOnline = false;
+
+  bool _muted = false;
+  bool _showPtz = false;
+  bool _buffering = true;
+  bool _mainStream = true;
+  String? _recordingPath;
+  String? _banner;
+  Timer? _bannerTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _mainStream = widget.camera.mainStream;
+    _player = Player();
+    _videoController = VideoController(_player);
+    _errorSub = _player.stream.error.listen(_onPlayerError);
+    _bufferingSub = _player.stream.buffering.listen((buffering) {
+      if (mounted) setState(() => _buffering = buffering);
+    });
+    unawaited(_openStream());
+    unawaited(_connectDvrip());
+  }
+
+  @override
+  void dispose() {
+    _bannerTimer?.cancel();
+    _alarmSub?.cancel();
+    _dvrip?.close();
+    _errorSub?.cancel();
+    _bufferingSub?.cancel();
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _openStream() async {
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      // RTSP via TCP é mais estável que UDP em Wi-Fi.
+      await platform.setProperty('rtsp-transport', 'tcp');
+      await platform.setProperty('network-timeout', '10');
+    }
+    await _player.open(
+      Media(widget.camera.rtspUrl(main: _mainStream)),
+      play: true,
+    );
+    await _player.setVolume(_muted ? 0 : 100);
+  }
+
+  Future<void> _connectDvrip() async {
+    final camera = widget.camera;
+    final client = DvripClient(
+      host: camera.host,
+      port: camera.dvripPort,
+      username: camera.username,
+      password: camera.password,
+    );
+    _dvrip = client;
+    try {
+      if (!await client.login()) return;
+      await client.subscribeAlarms();
+      _alarmSub = client.alarms.listen(_onAlarm);
+      if (mounted) setState(() => _dvripOnline = true);
+    } catch (_) {
+      // DVRIP indisponível: vídeo continua funcionando, PTZ/alarmes não.
+    }
+  }
+
+  void _onAlarm(Map<String, dynamic> data) {
+    final info = data['AlarmInfo'];
+    if (info is! Map) return;
+    final status = '${info['Status'] ?? ''}'.toLowerCase();
+    if (status != 'start') return;
+    final event = '${info['Event'] ?? ''}';
+    if (!mounted) return;
+    setState(() => _banner = _eventLabel(event));
+    _bannerTimer?.cancel();
+    _bannerTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => _banner = null);
+    });
+  }
+
+  static String _eventLabel(String event) {
+    final e = event.toLowerCase();
+    if (e.contains('motion')) return 'Movimento detectado';
+    if (e.contains('videoloss')) return 'Perda de vídeo';
+    if (e.contains('shelter')) return 'Câmera obstruída';
+    if (e.contains('human')) return 'Pessoa detectada';
+    return event.isEmpty ? 'Alarme' : event;
+  }
+
+  void _onPlayerError(String error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Falha no vídeo: $error'),
+        action: SnackBarAction(label: 'Tentar de novo', onPressed: _retry),
+      ),
+    );
+  }
+
+  Future<void> _retry() async {
+    setState(() => _buffering = true);
+    await _openStream();
+  }
+
+  Future<void> _toggleStream() async {
+    setState(() => _mainStream = !_mainStream);
+    await _openStream();
+  }
+
+  Future<void> _toggleMute() async {
+    setState(() => _muted = !_muted);
+    await _player.setVolume(_muted ? 0 : 100);
+  }
+
+  Future<void> _snapshot() async {
+    final bytes = await _player.screenshot(format: 'image/jpeg');
+    if (bytes == null) {
+      _snack('Não foi possível capturar a imagem');
+      return;
+    }
+    final dir = await getApplicationDocumentsDirectory();
+    final folder = Directory('${dir.path}${Platform.pathSeparator}CamView'
+        '${Platform.pathSeparator}snapshots');
+    await folder.create(recursive: true);
+    final file = File('${folder.path}${Platform.pathSeparator}'
+        '${_fileSafe(widget.camera.name)}_${_stamp()}.jpg');
+    await file.writeAsBytes(bytes);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Snapshot salvo'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(bytes),
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              file.path,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _toggleRecording() async {
+    final platform = _player.platform;
+    if (platform is! NativePlayer) {
+      _snack('Gravação não disponível nesta plataforma');
+      return;
+    }
+    try {
+      if (_recordingPath != null) {
+        await platform.setProperty('stream-record', '');
+        final saved = _recordingPath;
+        setState(() => _recordingPath = null);
+        _snack('Gravação salva em $saved');
+      } else {
+        final dir = await getApplicationDocumentsDirectory();
+        final folder = Directory('${dir.path}${Platform.pathSeparator}CamView'
+            '${Platform.pathSeparator}gravacoes');
+        await folder.create(recursive: true);
+        final path = '${folder.path}${Platform.pathSeparator}'
+            '${_fileSafe(widget.camera.name)}_${_stamp()}.mkv';
+        await platform.setProperty('stream-record', path);
+        setState(() => _recordingPath = path);
+      }
+    } catch (e) {
+      _snack('Falha ao gravar: $e');
+    }
+  }
+
+  Future<void> _ptz(String command, bool start) async {
+    final client = _dvrip;
+    if (client == null || !_dvripOnline) {
+      _snack('Controle PTZ indisponível: câmera não respondeu ao DVRIP');
+      return;
+    }
+    await client.ptz(command, preset: start ? 65535 : -1);
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  static String _fileSafe(String value) =>
+      value.replaceAll(RegExp(r'[^\w\-.]+'), '_');
+
+  static String _stamp() {
+    final now = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${now.year}${two(now.month)}${two(now.day)}_'
+        '${two(now.hour)}${two(now.minute)}${two(now.second)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final recording = _recordingPath != null;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.camera.name),
+        actions: [
+          IconButton(
+            tooltip: _muted ? 'Ativar som' : 'Silenciar',
+            icon: Icon(_muted ? Icons.volume_off : Icons.volume_up),
+            onPressed: _toggleMute,
+          ),
+          IconButton(
+            tooltip: 'Snapshot',
+            icon: const Icon(Icons.photo_camera_outlined),
+            onPressed: _snapshot,
+          ),
+          IconButton(
+            tooltip: recording ? 'Parar gravação' : 'Gravar',
+            icon: Icon(
+              recording ? Icons.stop_circle : Icons.fiber_manual_record,
+              color: recording ? Colors.redAccent : null,
+            ),
+            onPressed: _toggleRecording,
+          ),
+          IconButton(
+            tooltip: 'PTZ',
+            isSelected: _showPtz,
+            icon: const Icon(Icons.tune),
+            onPressed: () => setState(() => _showPtz = !_showPtz),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: Container(
+              color: Colors.black,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Video(
+                      key: _videoKey,
+                      controller: _videoController,
+                      controls: NoVideoControls,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  if (_buffering)
+                    const Center(child: CircularProgressIndicator()),
+                  Positioned(
+                    top: 12,
+                    left: 12,
+                    child: Row(
+                      children: [
+                        _liveChip(),
+                        const SizedBox(width: 8),
+                        _chipButton(
+                          label: _mainStream ? 'HD' : 'SD',
+                          icon: Icons.high_quality_outlined,
+                          onTap: _toggleStream,
+                        ),
+                        if (_dvripOnline) ...[
+                          const SizedBox(width: 8),
+                          _chip(
+                            label: 'DVRIP',
+                            color: scheme.primary,
+                            icon: Icons.settings_remote,
+                          ),
+                        ],
+                        if (recording) ...[
+                          const SizedBox(width: 8),
+                          _chip(
+                            label: 'REC',
+                            color: Colors.redAccent,
+                            icon: Icons.fiber_manual_record,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (_banner != null)
+                    Positioned(
+                      top: 12,
+                      right: 12,
+                      child: _chip(
+                        label: _banner!,
+                        color: Colors.amber,
+                        icon: Icons.warning_amber_rounded,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (_showPtz) _ptzPanel(scheme),
+        ],
+      ),
+    );
+  }
+
+  Widget _liveChip() {
+    return _chip(
+      label: _buffering ? 'CONECTANDO' : 'AO VIVO',
+      color: _buffering ? Colors.amber : Colors.redAccent,
+      icon: _buffering ? Icons.hourglass_top : Icons.circle,
+    );
+  }
+
+  Widget _chip({
+    required String label,
+    required Color color,
+    required IconData icon,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chipButton({
+    required String label,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: _chip(
+        label: label,
+        color: Colors.white70,
+        icon: icon,
+      ),
+    );
+  }
+
+  Widget _ptzPanel(ColorScheme scheme) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+      decoration: const BoxDecoration(
+        color: Color(0xFF121618),
+        border: Border(top: BorderSide(color: Color(0xFF23292D))),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text('Controle PTZ',
+                  style: Theme.of(context).textTheme.titleSmall),
+              const Spacer(),
+              if (!_dvripOnline)
+                Text(
+                  'câmera não respondeu ao DVRIP',
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          PtzPad(enabled: _dvripOnline, onCommand: _ptz),
+        ],
+      ),
+    );
+  }
+}
