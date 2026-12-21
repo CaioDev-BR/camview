@@ -45,6 +45,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
   bool _videosOnly = false;
 
   Directory? _cacheDir;
+  DateTime _lastProgressAt = DateTime.fromMillisecondsSinceEpoch(0);
   String? _selectedName;
   File? _previewPhoto;
   Player? _previewPlayer;
@@ -220,7 +221,13 @@ class _SdCardScreenState extends State<SdCardScreen> {
           inactivityTimeout:
               isVideo ? const Duration(seconds: 30) : const Duration(seconds: 10),
           onProgress: (bytes) {
-            if (!stale()) setState(() => _downloadedBytes = bytes);
+            // Rebuild no máximo ~3x por segundo: um por pacote trava a UI.
+            final now = DateTime.now();
+            if (!stale() &&
+                now.difference(_lastProgressAt).inMilliseconds > 300) {
+              _lastProgressAt = now;
+              setState(() => _downloadedBytes = bytes);
+            }
           },
         );
       }

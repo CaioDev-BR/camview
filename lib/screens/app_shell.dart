@@ -24,6 +24,7 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+  final ValueNotifier<int> _activeTab = ValueNotifier<int>(0);
 
   StreamSubscription<String>? _widgetLaunches;
   Timer? _widgetUpdateDebounce;
@@ -33,7 +34,7 @@ class _AppShellState extends State<AppShell> {
   final List<bool> _built = [true, false, false, false, false];
 
   late final List<Widget> _pages = [
-    GridScreen(store: widget.store),
+    GridScreen(store: widget.store, activeTab: _activeTab),
     SdHubScreen(store: widget.store),
     const RecordingsScreen(),
     const LogScreen(),
@@ -65,6 +66,7 @@ class _AppShellState extends State<AppShell> {
   ];
 
   void _select(int index) {
+    _activeTab.value = index;
     setState(() {
       _index = index;
       _built[index] = true;
@@ -85,6 +87,7 @@ class _AppShellState extends State<AppShell> {
   void dispose() {
     _widgetLaunches?.cancel();
     _widgetUpdateDebounce?.cancel();
+    _activeTab.dispose();
     CameraPreview.instance.removeListener(_scheduleWidgetUpdate);
     widget.store.removeListener(_scheduleWidgetUpdate);
     super.dispose();

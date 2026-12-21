@@ -22,9 +22,12 @@ import 'settings_screen.dart';
 /// Monitor ao vivo: grade configurável (1, 4 ou 9 quadros) com lista de
 /// dispositivos. É a tela inicial do app.
 class GridScreen extends StatefulWidget {
-  const GridScreen({super.key, required this.store});
+  const GridScreen({super.key, required this.store, this.activeTab});
 
   final CameraStore store;
+
+  /// Aba ativa do app: a grade pausa os streams quando sai de cena.
+  final ValueNotifier<int>? activeTab;
 
   @override
   State<GridScreen> createState() => _GridScreenState();
@@ -70,6 +73,18 @@ class _GridScreenState extends State<GridScreen> {
         : settings.gridLayout.clamp(1, _maxTiles);
     _fillSlots();
     _startSlots();
+    widget.activeTab?.addListener(_onTabChanged);
+  }
+
+  void _onTabChanged() {
+    final active = (widget.activeTab?.value ?? 0) == 0;
+    for (final slot in _slots.whereType<_GridSlot>()) {
+      if (active) {
+        unawaited(slot.player.play());
+      } else {
+        unawaited(slot.player.pause());
+      }
+    }
   }
 
   int get _visibleCameraCount =>
@@ -291,6 +306,7 @@ class _GridScreenState extends State<GridScreen> {
 
   @override
   void dispose() {
+    widget.activeTab?.removeListener(_onTabChanged);
     for (final slot in _slots.whereType<_GridSlot>()) {
       slot.player.dispose();
     }
