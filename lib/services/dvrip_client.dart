@@ -39,6 +39,7 @@ class DvripClient {
 
   IOSink? _downloadSink;
   Completer<void>? _downloadDone;
+  Completer<void>? _downloadClosed;
   Timer? _downloadWatchdog;
   Duration _downloadInactivity = const Duration(seconds: 30);
   void Function(int bytes)? _downloadProgress;
@@ -380,14 +381,21 @@ class DvripClient {
     int streamType = 0,
     Duration inactivityTimeout = const Duration(seconds: 30),
   }) async {
+    // Um download anterior pode estar se encerrando: pede para parar e
+    // espera a limpeza antes de reutilizar o canal.
+    final closing = _downloadClosed;
+    if (closing != null && !closing.isCompleted) {
+      cancelDownload();
+      await closing.future;
+    }
     final socket = _socket;
     if (socket == null) throw StateError('Não conectado à câmera');
-    if (_downloadSink != null) throw StateError('Já existe um download ativo');
 
     final file = File(targetPath);
     await file.parent.create(recursive: true);
     final sink = file.openWrite();
     final done = Completer<void>();
+    final closed = _downloadClosed = Completer<void>();
     _downloadSink = sink;
     _downloadDone = done;
     _downloadProgress = onProgress;
@@ -463,7 +471,9 @@ class DvripClient {
       _downloadProgress = null;
       _downloadWatchdog?.cancel();
       _downloadWatchdog = null;
-      await sink.close();
+      try {
+        await sink.close();
+      } catch (_) {}
       if (_socket != null) {
         try {
           _writePacket(_socket!, 1420, {
@@ -485,6 +495,8 @@ class DvripClient {
           });
         } catch (_) {}
       }
+      if (identical(_downloadClosed, closed)) _downloadClosed = null;
+      if (!closed.isCompleted) closed.complete();
     }
   }
 
