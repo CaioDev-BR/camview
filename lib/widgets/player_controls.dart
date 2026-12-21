@@ -128,11 +128,14 @@ class _PlayerControlsState extends State<PlayerControls> {
           ),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
-              trackHeight: 3,
+              trackHeight: 5,
+              activeTrackColor: scheme.primary,
+              inactiveTrackColor: Colors.white24,
+              thumbColor: scheme.primary,
               thumbShape:
-                  const RoundSliderThumbShape(enabledThumbRadius: 6),
+                  const RoundSliderThumbShape(enabledThumbRadius: 8),
               overlayShape:
-                  const RoundSliderOverlayShape(overlayRadius: 13),
+                  const RoundSliderOverlayShape(overlayRadius: 16),
             ),
             child: Slider(
               value: _dragValue ?? fraction,

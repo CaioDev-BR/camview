@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../services/camera_preview.dart';
 import '../services/camera_store.dart';
+import '../services/widget_bridge.dart';
 import 'grid_screen.dart';
+import 'live_view_screen.dart';
 import 'log_screen.dart';
 import 'recordings_screen.dart';
 import 'settings_screen.dart';
@@ -18,6 +23,9 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   int _index = 0;
+
+  StreamSubscription<String>? _widgetLaunches;
+  Timer? _widgetUpdateDebounce;
 
   /// Abas só são construídas quando visitadas pela primeira vez (e ficam
   /// vivas depois, para a grade não reconectar a cada troca).
@@ -54,6 +62,43 @@ class _AppShellState extends State<AppShell> {
       _index = index;
       _built[index] = true;
     });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetBridge.update(widget.store.cameras);
+    CameraPreview.instance.addListener(_scheduleWidgetUpdate);
+    widget.store.addListener(_scheduleWidgetUpdate);
+    _widgetLaunches =
+        WidgetBridge.cameraLaunches().listen(_openCameraFromWidget);
+  }
+
+  @override
+  void dispose() {
+    _widgetLaunches?.cancel();
+    _widgetUpdateDebounce?.cancel();
+    CameraPreview.instance.removeListener(_scheduleWidgetUpdate);
+    widget.store.removeListener(_scheduleWidgetUpdate);
+    super.dispose();
+  }
+
+  void _scheduleWidgetUpdate() {
+    _widgetUpdateDebounce?.cancel();
+    _widgetUpdateDebounce = Timer(const Duration(seconds: 2), () {
+      WidgetBridge.update(widget.store.cameras);
+    });
+  }
+
+  void _openCameraFromWidget(String cameraId) {
+    final cameras = widget.store.cameras;
+    final index = cameras.indexWhere((c) => c.id == cameraId);
+    if (index < 0) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => LiveViewScreen(camera: cameras[index]),
+      ),
+    );
   }
 
   @override

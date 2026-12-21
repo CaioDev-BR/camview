@@ -367,7 +367,7 @@ class DvripClient {
     final endText = _formatTime(end);
 
     try {
-      final claim = await _request(1424, {
+      var claim = await _request(1424, {
         'Name': 'OPPlayBack',
         'SessionID': sessionHex,
         'OPPlayBack': {
@@ -378,7 +378,34 @@ class DvripClient {
         },
       });
       if (claim == null || claim['Ret'] != 100) {
-        throw StateError('A câmera não autorizou o download');
+        // Limpa um playback que tenha ficado preso na câmera e tenta de novo.
+        _writePacket(socket, 1420, {
+          'Name': 'OPPlayBack',
+          'SessionID': sessionHex,
+          'OPPlayBack': {
+            'Action': 'DownloadStop',
+            'Parameter': parameters,
+            'StartTime': beginText,
+            'EndTime': endText,
+          },
+        });
+        await Future<void>.delayed(const Duration(seconds: 1));
+        claim = await _request(1424, {
+          'Name': 'OPPlayBack',
+          'SessionID': sessionHex,
+          'OPPlayBack': {
+            'Action': 'Claim',
+            'Parameter': parameters,
+            'StartTime': beginText,
+            'EndTime': endText,
+          },
+        });
+      }
+      if (claim == null || claim['Ret'] != 100) {
+        throw StateError(
+          'A câmera não autorizou o download '
+          '(Ret: ${claim?['Ret'] ?? 'sem resposta'})',
+        );
       }
       _writePacket(socket, 1420, {
         'Name': 'OPPlayBack',

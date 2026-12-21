@@ -44,7 +44,11 @@ Future<void> main(List<String> args) async {
     stdout.writeln('fotos: ${photos.length}');
 
     if (shouldDownload && videos.isNotEmpty) {
-      final file = videos.first;
+      final requested = args.length > 5 ? int.parse(args[5]) : 0;
+      final index = requested < 0
+          ? videos.length + requested
+          : requested.clamp(0, videos.length - 1);
+      final file = videos[index];
       final target =
           '${Directory.systemTemp.path}\\sd_test.h264';
       stdout.writeln('baixando ${file['FileName']} -> $target');
