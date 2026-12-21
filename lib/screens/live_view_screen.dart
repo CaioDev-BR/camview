@@ -11,6 +11,7 @@ import '../services/app_settings.dart';
 import '../services/camera_preview.dart';
 import '../services/dvrip_client.dart';
 import '../services/log_service.dart';
+import '../widgets/anchor_settings.dart';
 import '../widgets/lens_view.dart';
 import '../widgets/ptz_pad.dart';
 import 'sd_card_screen.dart';
@@ -136,8 +137,15 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     final info = data['AlarmInfo'];
     if (info is! Map) return;
     final status = '${info['Status'] ?? ''}'.toLowerCase();
-    if (status != 'start') return;
     final event = '${info['Event'] ?? ''}';
+    if (status == 'stop') {
+      // Detecção terminou: só agora a câmera pode voltar à âncora.
+      _resetHomeTimer();
+      return;
+    }
+    if (status != 'start') return;
+    // Enquanto a câmera segue uma detecção, não puxa ela de volta.
+    _homeTimer?.cancel();
     if (!mounted) return;
     final label = _eventLabel(event);
     unawaited(
@@ -304,109 +312,57 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
   Future<void> _openPtzSettings() async {
     await showDialog<void>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return AlertDialog(
-            title: const Text('Posição inicial'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DropdownButtonFormField<int>(
-                  initialValue: _homePreset,
-                  decoration:
-                      const InputDecoration(labelText: 'Preset inicial'),
-                  items: [
-                    for (var i = 1; i <= 8; i++)
-                      DropdownMenuItem(value: i, child: Text('Preset $i')),
-                  ],
-                  onChanged: (value) async {
-                    if (value == null) return;
-                    setDialogState(() => _homePreset = value);
-                    setState(() {});
-                    await AppSettings.instance.setValue(
-                      'homePreset_${widget.camera.id}',
-                      value,
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
-                  initialValue: _autoReturnSeconds,
-                  decoration: const InputDecoration(
-                    labelText: 'Voltar automaticamente',
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 0, child: Text('Desligado')),
-                    DropdownMenuItem(value: 30, child: Text('30 segundos')),
-                    DropdownMenuItem(value: 60, child: Text('1 minuto')),
-                    DropdownMenuItem(value: 300, child: Text('5 minutos')),
-                    DropdownMenuItem(value: 600, child: Text('10 minutos')),
-                    DropdownMenuItem(value: 1800, child: Text('30 minutos')),
-                  ],
-                  onChanged: (value) async {
-                    if (value == null) return;
-                    setDialogState(() => _autoReturnSeconds = value);
-                    setState(() {});
-                    await AppSettings.instance.setValue(
-                      'autoReturn_${widget.camera.id}',
-                      value,
-                    );
-                  },
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'A câmera volta ao preset inicial após esse tempo sem '
-                  'comandos de PTZ.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  _goHome();
-                },
-                child: const Text('Ir para início'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  _setHome();
-                },
-                child: const Text('Definir atual'),
-              ),
-            ],
-          );
-        },
+      builder: (_) => AlertDialog(
+        title: const Text('Âncora da câmera'),
+        content: SizedBox(
+          width: 340,
+          child: AnchorSettings(
+            cameraId: widget.camera.id,
+            onGoto: (preset) {
+              _homePreset = preset;
+              return _goToPreset(preset);
+            },
+            onSet: (preset) {
+              _homePreset = preset;
+              return _setPreset(preset);
+            },
+          ),
+        ),
       ),
     );
+    if (!mounted) return;
+    _homePreset = AppSettings.instance.homePreset(widget.camera.id);
+    _autoReturnSeconds =
+        AppSettings.instance.autoReturnSeconds(widget.camera.id);
   }
 
-  /// Volta para a posição inicial configurada.
-  Future<void> _goHome() async {
+  /// Volta para a âncora configurada.
+  Future<void> _goHome() => _goToPreset(_homePreset);
+
+  Future<void> _goToPreset(int preset) async {
     final client = _dvrip;
     if (client == null || !_dvripOnline) {
       _snack('Controle PTZ indisponível: câmera não respondeu ao DVRIP');
       return;
     }
     _homeTimer?.cancel();
-    final ok = await client.ptz('GotoPreset', preset: _homePreset);
-    if (!ok) _snack('A câmera não aceitou voltar à posição inicial');
+    final ok = await client.ptz('GotoPreset', preset: preset);
+    if (!ok) _snack('A câmera não aceitou ir para a âncora');
   }
 
-  /// Define a posição atual como inicial.
-  Future<void> _setHome() async {
+  /// Define a posição atual como âncora.
+  Future<void> _setHome() => _setPreset(_homePreset);
+
+  Future<void> _setPreset(int preset) async {
     final client = _dvrip;
     if (client == null || !_dvripOnline) {
       _snack('Controle PTZ indisponível: câmera não respondeu ao DVRIP');
       return;
     }
-    final ok = await client.ptz('SetPreset', preset: _homePreset);
+    final ok = await client.ptz('SetPreset', preset: preset);
     _snack(ok
-        ? 'Posição atual definida como início (preset $_homePreset)'
-        : 'Não foi possível definir a posição');
+        ? 'Âncora gerada na posição atual (preset $preset)'
+        : 'Não foi possível gerar a âncora');
   }
 
   /// Zoom digital centralizado. Também pode ser feito com pinça (celular)

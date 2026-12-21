@@ -70,7 +70,7 @@ class PtzPad extends StatelessWidget {
       onTap: enabled ? onHome : null,
       onLongPress: enabled ? onSetHome : null,
       child: Tooltip(
-        message: 'Voltar à posição inicial\n(segure para definir a posição atual)',
+        message: 'Voltar à âncora\n(segure para gerar âncora na posição atual)',
         child: Container(
           width: _size,
           height: _size,

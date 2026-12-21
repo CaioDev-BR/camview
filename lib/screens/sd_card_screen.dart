@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
 
 import '../models/camera.dart';
 import '../services/dvrip_client.dart';
@@ -11,6 +12,9 @@ import '../services/xm_media.dart';
 import 'local_playback_screen.dart';
 
 /// Navega pelas gravações e fotos do cartão SD da câmera.
+///
+/// Ao tocar em um arquivo ele é buscado em cache temporário (descartado ao
+/// sair) e exibido grande no próprio app, sem etapa de download manual.
 class SdCardScreen extends StatefulWidget {
   const SdCardScreen({super.key, required this.camera});
 
@@ -29,8 +33,15 @@ class _SdCardScreenState extends State<SdCardScreen> {
   bool _loadingFiles = false;
   String? _downloading;
   int _downloadedBytes = 0;
-  int _totalBytes = 0;
   bool _videosOnly = false;
+
+  Directory? _cacheDir;
+  String? _selectedName;
+  File? _previewPhoto;
+  Player? _previewPlayer;
+  VideoController? _previewController;
+  File? _previewVideoFile;
+  String? _previewError;
 
   @override
   void initState() {
@@ -40,7 +51,13 @@ class _SdCardScreenState extends State<SdCardScreen> {
 
   @override
   void dispose() {
+    _previewPlayer?.dispose();
     _client?.close();
+    try {
+      _cacheDir?.deleteSync(recursive: true);
+    } catch (_) {
+      // Arquivos ainda em uso pelo player: fica no cache temporário.
+    }
     super.dispose();
   }
 
@@ -131,7 +148,16 @@ class _SdCardScreenState extends State<SdCardScreen> {
     await _loadDay();
   }
 
-  Future<void> _openFile(Map<String, dynamic> file) async {
+  void _resetPreview() {
+    _previewPlayer?.dispose();
+    _previewPlayer = null;
+    _previewController = null;
+    _previewPhoto = null;
+    _previewVideoFile = null;
+    _previewError = null;
+  }
+
+  Future<void> _selectFile(Map<String, dynamic> file) async {
     if (_downloading != null) return;
     final fileName = file['FileName'] as String;
     final begin = DateTime.tryParse('${file['BeginTime']}');
@@ -141,21 +167,20 @@ class _SdCardScreenState extends State<SdCardScreen> {
     if (client == null) return;
 
     final isVideo = fileName.toLowerCase().endsWith('.h264');
-    final dir = await getApplicationDocumentsDirectory();
-    final folder = Directory(
-      '${dir.path}${Platform.pathSeparator}CamView'
+    final cache = _cacheDir ??= Directory(
+      '${Directory.systemTemp.path}${Platform.pathSeparator}CamView'
       '${Platform.pathSeparator}sd'
       '${Platform.pathSeparator}${_safe(widget.camera.name)}',
     );
-    await folder.create(recursive: true);
+    await cache.create(recursive: true);
     final baseName = _safe(fileName.split('/').last);
-    final rawPath = '${folder.path}${Platform.pathSeparator}$baseName';
-    final raw = File(rawPath);
+    final raw = File('${cache.path}${Platform.pathSeparator}$baseName');
 
+    _resetPreview();
     setState(() {
+      _selectedName = fileName;
       _downloading = fileName;
       _downloadedBytes = 0;
-      _totalBytes = 0;
     });
 
     try {
@@ -164,7 +189,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
           fileName: fileName,
           begin: begin,
           end: end,
-          targetPath: rawPath,
+          targetPath: raw.path,
           onProgress: (bytes) {
             if (mounted) setState(() => _downloadedBytes = bytes);
           },
@@ -180,41 +205,28 @@ class _SdCardScreenState extends State<SdCardScreen> {
       );
       if (isVideo) {
         final converted = File(
-          '${folder.path}${Platform.pathSeparator}'
+          '${cache.path}${Platform.pathSeparator}'
           '${_safe(fileName.split('/').last.replaceAll('.h264', ''))}.hevc',
         );
         if (!await converted.exists() || await converted.length() == 0) {
           await XmMediaConverter.convertToAnnexB(raw, converted);
         }
         if (!mounted) return;
-        await Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => LocalPlaybackScreen(
-              file: converted,
-              title: widget.camera.name,
-            ),
-          ),
-        );
+        final player = Player();
+        final controller = VideoController(player);
+        setState(() {
+          _previewVideoFile = converted;
+          _previewPlayer = player;
+          _previewController = controller;
+        });
+        await player.open(Media(converted.path), play: true);
       } else {
-        await showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Foto do cartão SD'),
-            content: Image.file(raw),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Fechar'),
-              ),
-            ],
-          ),
-        );
+        if (!mounted) return;
+        setState(() => _previewPhoto = raw);
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Falha ao baixar arquivo: $e')),
-      );
+      setState(() => _previewError = 'Falha ao carregar: $e');
     } finally {
       if (mounted) setState(() => _downloading = null);
     }
@@ -288,11 +300,11 @@ class _SdCardScreenState extends State<SdCardScreen> {
                     ],
                   ),
                 )
-              : _buildList(scheme),
+              : _buildContent(scheme),
     );
   }
 
-  Widget _buildList(ColorScheme scheme) {
+  Widget _buildContent(ColorScheme scheme) {
     final dayText = '${_day.day.toString().padLeft(2, '0')}/'
         '${_day.month.toString().padLeft(2, '0')}/${_day.year}';
     final visible = _videosOnly
@@ -321,7 +333,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
           child: Row(
             children: [
               Text(
@@ -336,7 +348,10 @@ class _SdCardScreenState extends State<SdCardScreen> {
             ],
           ),
         ),
+        Expanded(flex: 3, child: _previewArea(scheme)),
+        const SizedBox(height: 8),
         Expanded(
+          flex: 2,
           child: _loadingFiles
               ? const Center(child: CircularProgressIndicator())
               : visible.isEmpty
@@ -349,11 +364,110 @@ class _SdCardScreenState extends State<SdCardScreen> {
                   : ListView.separated(
                       padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
                       itemCount: visible.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 6),
+                      separatorBuilder: (_, _) => const SizedBox(height: 4),
                       itemBuilder: (context, i) => _fileTile(visible[i]),
                     ),
         ),
       ],
+    );
+  }
+
+  Widget _previewArea(ColorScheme scheme) {
+    Widget content;
+    if (_downloading != null) {
+      content = Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 12),
+            Text(
+              'Carregando ${_bytes(_downloadedBytes)}',
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ],
+        ),
+      );
+    } else if (_previewError != null) {
+      content = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            _previewError!,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: scheme.error),
+          ),
+        ),
+      );
+    } else if (_previewController != null) {
+      content = Video(controller: _previewController!);
+    } else if (_previewPhoto != null) {
+      content = InteractiveViewer(
+        maxScale: 6,
+        child: Center(
+          child: Image.file(
+            _previewPhoto!,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const Center(
+              child: Text('Não foi possível abrir a imagem'),
+            ),
+          ),
+        ),
+      );
+    } else {
+      content = Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.photo_library_outlined,
+                size: 40, color: scheme.onSurfaceVariant),
+            const SizedBox(height: 8),
+            Text(
+              'Toque em uma gravação para ver aqui',
+              style: TextStyle(
+                color: scheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          color: Colors.black,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              content,
+              if (_previewVideoFile != null && _downloading == null)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: IconButton(
+                    tooltip: 'Tela cheia',
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black54,
+                    ),
+                    icon: const Icon(Icons.fullscreen, size: 20),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => LocalPlaybackScreen(
+                          file: _previewVideoFile!,
+                          title: widget.camera.name,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -362,13 +476,21 @@ class _SdCardScreenState extends State<SdCardScreen> {
     final isVideo = fileName.toLowerCase().endsWith('.h264');
     final isMotion = fileName.contains('[M]');
     final downloading = _downloading == fileName;
-    final progress = downloading && _totalBytes > 0
-        ? (_downloadedBytes / _totalBytes).clamp(0.0, 1.0)
-        : null;
+    final selected = _selectedName == fileName;
     return Card(
       margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: selected
+              ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.6)
+              : const Color(0xFF21272B),
+        ),
+      ),
       child: ListTile(
-        onTap: _downloading == null ? () => _openFile(file) : null,
+        dense: true,
+        selected: selected,
+        onTap: _downloading == null ? () => _selectFile(file) : null,
         leading: Icon(
           isVideo ? Icons.play_circle_outline : Icons.image_outlined,
           color: isVideo ? Colors.redAccent : Colors.lightBlueAccent,
@@ -381,7 +503,9 @@ class _SdCardScreenState extends State<SdCardScreen> {
         subtitle: downloading
             ? Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: LinearProgressIndicator(value: progress),
+                child: LinearProgressIndicator(
+                  value: null,
+                ),
               )
             : Text(
                 [
@@ -397,7 +521,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
                 _bytes(_downloadedBytes),
                 style: const TextStyle(fontSize: 12),
               )
-            : Icon(isVideo ? Icons.download : Icons.visibility_outlined),
+            : Icon(selected ? Icons.play_arrow : Icons.visibility_outlined),
       ),
     );
   }
