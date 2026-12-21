@@ -9,12 +9,16 @@ fabricante. Roda em **Android** e **Windows** com uma única base de código.
 ## Funcionalidades
 
 - Cadastro de câmeras (IP, portas RTSP/DVRIP, usuário, senha, canal)
+- Monitor ao vivo com grade 1, 2, 4 ou 9 quadros e seleção de dispositivos
 - Visualização ao vivo via RTSP (stream principal HD ou secundário leve)
-- Áudio da câmera (reprodução)
-- PTZ (direcional e zoom) via protocolo DVRIP
-- Snapshot salvo em JPEG
-- Gravação local do stream
-- Alertas de movimento (eventos DVRIP)
+- PTZ individual por câmera, âncora configurável e retorno automático após
+  detecção
+- Cartão SD: listagem, visualização e reprodução com velocidade e marcador de
+  detecção
+- Snapshot em JPEG e gravação local dos streams
+- Registro de eventos (alarmes, erros, downloads)
+- Widget da tela inicial no Android com miniaturas das câmeras
+- Atualização do APK pelo próprio app (seção de atualizações nos Ajustes)
 - Armazenamento das configurações no dispositivo
 
 ## Arquitetura
@@ -87,6 +91,13 @@ dispositivo → Informações da rede*:
 O app não usa nuvem. Para acessar de fora de casa, use uma VPN
 (WireGuard/Tailscale) rodando **no roteador** ou em um dispositivo sempre
 ligado na rede local - nunca exponha a câmera diretamente à internet.
+
+## Atualização do app
+
+No Android, os Ajustes têm a seção **Atualizações**: o app consulta a última
+release deste repositório, baixa o APK e abre o instalador do sistema.
+Enquanto o repositório for privado, informe um token do GitHub com leitura
+de repositório (o token fica salvo apenas no aparelho).
 
 ## Segurança
 
