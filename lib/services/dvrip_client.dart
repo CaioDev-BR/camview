@@ -31,7 +31,7 @@ class DvripClient {
   bool _disposed = false;
 
   final BytesBuilder _buffer = BytesBuilder(copy: true);
-  final List<Completer<Map<String, dynamic>?>> _pending = [];
+  final Map<int, Completer<Map<String, dynamic>?>> _pending = {};
   final StreamController<Map<String, dynamic>> _alarms =
       StreamController.broadcast();
   Future<void> _queue = Future<void>.value();
@@ -154,35 +154,31 @@ class DvripClient {
         completer.complete(null);
         return completer.future;
       }
-      _pending.add(completer);
-      try {
-        _writePacket(socket, msg, data);
-      } catch (_) {
-        _pending.remove(completer);
-        completer.complete(null);
-        return completer.future;
-      }
+      final sequence = _writePacket(socket, msg, data);
+      _pending[sequence] = completer;
       try {
         return await completer.future.timeout(timeout);
       } on TimeoutException {
-        _pending.remove(completer);
+        _pending.remove(sequence);
         return null;
       }
     });
   }
 
-  void _writePacket(Socket socket, int msg, Map<String, dynamic> data) {
+  int _writePacket(Socket socket, int msg, Map<String, dynamic> data) {
     final payload = utf8.encode(jsonEncode(data));
+    final sequence = _sequence++;
     final header = ByteData(20);
     header.setUint8(0, 0xFF);
     header.setUint8(1, 0);
     header.setUint32(4, _session, Endian.little);
-    header.setUint32(8, _sequence++, Endian.little);
+    header.setUint32(8, sequence, Endian.little);
     header.setUint16(14, msg, Endian.little);
     header.setUint32(16, payload.length + 2, Endian.little);
     socket.add(header.buffer.asUint8List());
     socket.add(payload);
     socket.add(const [0x0A, 0x00]);
+    return sequence;
   }
 
   void _onData(Uint8List chunk) {
@@ -198,6 +194,7 @@ class DvripClient {
       }
       final header = ByteData.sublistView(bytes, 0, 20);
       final session = header.getUint32(4, Endian.little);
+      final sequence = header.getUint32(8, Endian.little);
       final msg = header.getUint16(14, Endian.little);
       final length = header.getUint32(16, Endian.little);
       if (length > 32 * 1024 * 1024) {
@@ -209,11 +206,16 @@ class DvripClient {
       final rest = bytes.sublist(20 + length);
       _buffer.clear();
       _buffer.add(rest);
-      _handlePacket(session, msg, payload);
+      _handlePacket(session, sequence, msg, payload);
     }
   }
 
-  void _handlePacket(int session, int msg, Uint8List payload) {
+  void _handlePacket(
+    int session,
+    int sequence,
+    int msg,
+    Uint8List payload,
+  ) {
     if (session != 0) _lastHeaderSession = session;
 
     // Durante um download do cartão SD, pacotes binários são gravados no
@@ -256,7 +258,15 @@ class DvripClient {
       return;
     }
     if (_pending.isNotEmpty) {
-      _pending.removeAt(0).complete(json);
+      final completer = _pending.remove(sequence);
+      if (completer != null) {
+        completer.complete(json);
+      } else if (sequence == 0) {
+        // Câmera que não ecoa a sequência: cai no pareamento por ordem.
+        final key = _pending.keys.first;
+        _pending.remove(key)?.complete(json);
+      }
+      // Resposta atrasada de requisição já expirada: descarta.
     }
   }
 
@@ -281,9 +291,10 @@ class DvripClient {
       _socket?.destroy();
     } catch (_) {}
     _socket = null;
-    while (_pending.isNotEmpty) {
-      _pending.removeAt(0).complete(null);
+    for (final completer in _pending.values) {
+      if (!completer.isCompleted) completer.complete(null);
     }
+    _pending.clear();
   }
 
   /// Lista arquivos do cartão SD entre [begin] e [end].
@@ -496,9 +507,10 @@ class DvripClient {
       _socket?.destroy();
     } catch (_) {}
     _socket = null;
-    while (_pending.isNotEmpty) {
-      _pending.removeAt(0).complete(null);
+    for (final completer in _pending.values) {
+      if (!completer.isCompleted) completer.complete(null);
     }
+    _pending.clear();
     _alarms.close();
   }
 }

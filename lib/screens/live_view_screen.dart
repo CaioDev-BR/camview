@@ -11,6 +11,7 @@ import '../services/app_settings.dart';
 import '../services/camera_preview.dart';
 import '../services/dvrip_client.dart';
 import '../services/log_service.dart';
+import '../services/player_tuning.dart';
 import '../widgets/anchor_settings.dart';
 import '../widgets/lens_view.dart';
 import '../widgets/ptz_pad.dart';
@@ -101,12 +102,7 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
   }
 
   Future<void> _openStream() async {
-    final platform = _player.platform;
-    if (platform is NativePlayer) {
-      // RTSP via TCP é mais estável que UDP em Wi-Fi.
-      await platform.setProperty('rtsp-transport', 'tcp');
-      await platform.setProperty('network-timeout', '10');
-    }
+    await applyLiveTuning(_player);
     await _player.open(
       Media(widget.camera.rtspUrl(main: _mainStream)),
       play: true,

@@ -10,6 +10,7 @@ import '../models/camera.dart';
 import '../services/app_settings.dart';
 import '../services/camera_preview.dart';
 import '../services/camera_store.dart';
+import '../services/player_tuning.dart';
 import '../widgets/lens_view.dart';
 import '../widgets/ptz_sheet.dart';
 import 'camera_form_screen.dart';
@@ -118,10 +119,7 @@ class _GridScreenState extends State<GridScreen> {
   }
 
   Future<void> _open(_GridSlot slot) async {
-    final platform = slot.player.platform;
-    if (platform is NativePlayer) {
-      await platform.setProperty('rtsp-transport', 'tcp');
-    }
+    await applyLiveTuning(slot.player);
     await slot.player.setVolume(0);
     await slot.player.open(
       Media(slot.camera.rtspUrl(main: _hd)),

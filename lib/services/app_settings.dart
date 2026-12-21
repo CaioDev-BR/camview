@@ -39,6 +39,9 @@ class AppSettings extends ChangeNotifier {
   int autoReturnSeconds(String cameraId) =>
       (_values['autoReturn_$cameraId'] as num?)?.toInt() ?? 300;
 
+  /// Token do GitHub usado para consultar as releases do repositório.
+  String get githubToken => _values['githubToken'] as String? ?? '';
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_key);
