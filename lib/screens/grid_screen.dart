@@ -67,52 +67,17 @@ class _GridScreenState extends State<GridScreen> {
 
   bool _isSelected(String id) => _selected == null || _selected!.contains(id);
 
+  /// Uma sessão por câmera: exibe o par de lentes completo (como o hardware
+  /// entrega). Abrir duas conexões por câmera estourava o limite de sessões
+  /// RTSP do dispositivo e derrubava os quadros seguintes.
   void _fillSlots() {
     _slots.clear();
     final cameras = widget.store.cameras
         .where((camera) => _isSelected(camera.id))
         .toList();
-    final columns = _layout == 1 ? 1 : (_layout <= 4 ? 2 : 3);
-    final rows = _layout == 1 ? 1 : (_layout <= 4 ? 2 : 3);
     final slots = List<_GridSlot?>.filled(_layout, null);
-
-    if (_layout == 1) {
-      if (cameras.isNotEmpty) {
-        final camera = cameras.first;
-        slots[0] = _GridSlot(
-          camera: camera,
-          lens: camera.lenses > 1 ? -1 : 0,
-        );
-      }
-      _slots.addAll(slots);
-      return;
-    }
-
-    // Mantém cada câmera empilhada em uma coluna (lente 1 em cima, 2 embaixo),
-    // exatamente como o par físico do hardware.
-    var cameraIndex = 0;
-    for (var c = 0; c < columns && cameraIndex < cameras.length; c++) {
-      final camera = cameras[cameraIndex];
-      final lenses = camera.lenses.clamp(1, 2);
-      if (lenses > rows) break;
-      for (var r = 0; r < lenses; r++) {
-        slots[r * columns + c] = _GridSlot(camera: camera, lens: r);
-      }
-      cameraIndex++;
-    }
-
-    // Câmeras restantes ocupam as posições livres.
-    final free = [
-      for (var i = 0; i < slots.length; i++)
-        if (slots[i] == null) i,
-    ];
-    var f = 0;
-    for (var i = cameraIndex; i < cameras.length && f < free.length; i++) {
-      final camera = cameras[i];
-      final lenses = camera.lenses.clamp(1, 2);
-      for (var lens = 0; lens < lenses && f < free.length; lens++) {
-        slots[free[f++]] = _GridSlot(camera: camera, lens: lens);
-      }
+    for (var i = 0; i < cameras.length && i < slots.length; i++) {
+      slots[i] = _GridSlot(camera: cameras[i], lens: -1);
     }
     _slots.addAll(slots);
   }
@@ -575,7 +540,9 @@ class _GridScreenState extends State<GridScreen> {
               top: 8,
               left: 8,
               child: _label(
-                '${slot.camera.name} · Lente ${slot.lens + 1}',
+                slot.lens < 0
+                    ? slot.camera.name
+                    : '${slot.camera.name} · Lente ${slot.lens + 1}',
               ),
             ),
             Positioned(

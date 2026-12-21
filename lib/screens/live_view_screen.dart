@@ -43,6 +43,9 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
   bool _showPtz = false;
   bool _buffering = true;
   bool _previewScheduled = false;
+  DateTime? _lastErrorAt;
+  int _retryCount = 0;
+  bool _retryScheduled = false;
   bool _mainStream = true;
   String? _recordingPath;
   String? _banner;
@@ -61,6 +64,7 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     _bufferingSub = _player.stream.buffering.listen((buffering) {
       if (!mounted) return;
       setState(() => _buffering = buffering);
+      if (!buffering) _retryCount = 0;
       if (!buffering && !_previewScheduled) {
         _previewScheduled = true;
         Future<void>.delayed(const Duration(seconds: 3), () {
@@ -144,12 +148,28 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
 
   void _onPlayerError(String error) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Falha no vídeo: $error'),
-        action: SnackBarAction(label: 'Tentar de novo', onPressed: _retry),
-      ),
-    );
+    // Não repete a mesma mensagem em sequência (o player dispara vários erros
+    // enquanto cai a conexão).
+    final now = DateTime.now();
+    if (_lastErrorAt == null ||
+        now.difference(_lastErrorAt!) > const Duration(seconds: 10)) {
+      _lastErrorAt = now;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Falha no vídeo: $error'),
+          action: SnackBarAction(label: 'Tentar de novo', onPressed: _retry),
+        ),
+      );
+    }
+    // Reconecta automaticamente, com limite para não entrar em loop.
+    if (_retryCount < 5 && !_retryScheduled) {
+      _retryCount++;
+      _retryScheduled = true;
+      Future<void>.delayed(const Duration(seconds: 4), () {
+        _retryScheduled = false;
+        if (mounted) _retry();
+      });
+    }
   }
 
   Future<void> _retry() async {
