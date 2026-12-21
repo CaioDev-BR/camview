@@ -18,9 +18,16 @@ import 'local_playback_screen.dart';
 /// Ao tocar em um arquivo ele é buscado em cache temporário (descartado ao
 /// sair) e exibido grande no próprio app, sem etapa de download manual.
 class SdCardScreen extends StatefulWidget {
-  const SdCardScreen({super.key, required this.camera});
+  const SdCardScreen({
+    super.key,
+    required this.camera,
+    this.embedded = false,
+  });
 
   final CameraConfig camera;
+
+  /// Sem Scaffold/AppBar próprio, para exibir dentro de outra tela.
+  final bool embedded;
 
   @override
   State<SdCardScreen> createState() => _SdCardScreenState();
@@ -176,6 +183,16 @@ class _SdCardScreenState extends State<SdCardScreen> {
     bool stale() => !mounted || generation != _generation;
 
     final isVideo = fileName.toLowerCase().endsWith('.h264');
+    if (!isVideo) {
+      // O firmware destas câmeras não entrega os JPEG do cartão SD pelo
+      // protocolo local (o pedido é aceito, mas nenhum byte chega).
+      setState(() {
+        _selectedName = fileName;
+        _previewError =
+            'Esta câmera não envia fotos do cartão SD pelo protocolo local.';
+      });
+      return;
+    }
     final cache = _cacheDir ??= Directory(
       '${Directory.systemTemp.path}${Platform.pathSeparator}CamView'
       '${Platform.pathSeparator}sd'
@@ -280,6 +297,34 @@ class _SdCardScreenState extends State<SdCardScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final content = _connecting
+        ? const Center(child: CircularProgressIndicator())
+        : _error != null
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.sd_card_alert_outlined,
+                        size: 56, color: scheme.onSurfaceVariant),
+                    const SizedBox(height: 12),
+                    Text(_error!),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () {
+                        _client?.close();
+                        setState(() {
+                          _connecting = true;
+                          _error = null;
+                        });
+                        unawaited(_connect());
+                      },
+                      child: const Text('Tentar de novo'),
+                    ),
+                  ],
+                ),
+              )
+            : _buildContent(scheme);
+    if (widget.embedded) return content;
     return Scaffold(
       appBar: AppBar(
         title: Text('Cartão SD · ${widget.camera.name}'),
@@ -297,33 +342,7 @@ class _SdCardScreenState extends State<SdCardScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: _connecting
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.sd_card_alert_outlined,
-                          size: 56, color: scheme.onSurfaceVariant),
-                      const SizedBox(height: 12),
-                      Text(_error!),
-                      const SizedBox(height: 16),
-                      FilledButton(
-                        onPressed: () {
-                          _client?.close();
-                          setState(() {
-                            _connecting = true;
-                            _error = null;
-                          });
-                          unawaited(_connect());
-                        },
-                        child: const Text('Tentar de novo'),
-                      ),
-                    ],
-                  ),
-                )
-              : _buildContent(scheme),
+      body: content,
     );
   }
 
@@ -345,6 +364,13 @@ class _SdCardScreenState extends State<SdCardScreen> {
                 avatar: const Icon(Icons.event, size: 16),
                 label: Text(dayText),
                 onPressed: _pickDay,
+              ),
+              const SizedBox(width: 6),
+              IconButton(
+                tooltip: 'Atualizar',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.refresh, size: 18),
+                onPressed: _loadingFiles ? null : _loadDay,
               ),
               const Spacer(),
               FilterChip(

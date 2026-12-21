@@ -53,10 +53,14 @@ Future<void> main(List<String> args) async {
       final photo = jpgs.first;
       final target = '${Directory.systemTemp.path}\\sd_photo.jpg';
       stdout.writeln('baixando ${photo['FileName']} -> $target');
+      final photoBegin = DateTime.parse(photo['BeginTime'] as String)
+          .subtract(const Duration(seconds: 10));
+      final photoEnd = DateTime.parse(photo['EndTime'] as String)
+          .add(const Duration(seconds: 10));
       await client.downloadFile(
         fileName: photo['FileName'] as String,
-        begin: DateTime.parse(photo['BeginTime'] as String),
-        end: DateTime.parse(photo['EndTime'] as String),
+        begin: photoBegin,
+        end: photoEnd,
         targetPath: target,
         onProgress: (bytes) => stdout.write('\r$bytes bytes'),
       );

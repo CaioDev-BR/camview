@@ -9,6 +9,7 @@ import 'grid_screen.dart';
 import 'live_view_screen.dart';
 import 'log_screen.dart';
 import 'recordings_screen.dart';
+import 'sd_hub_screen.dart';
 import 'settings_screen.dart';
 
 /// Estrutura principal do app: Monitor, Gravações, Registro e Ajustes.
@@ -29,10 +30,11 @@ class _AppShellState extends State<AppShell> {
 
   /// Abas só são construídas quando visitadas pela primeira vez (e ficam
   /// vivas depois, para a grade não reconectar a cada troca).
-  final List<bool> _built = [true, false, false, false];
+  final List<bool> _built = [true, false, false, false, false];
 
   late final List<Widget> _pages = [
     GridScreen(store: widget.store),
+    SdHubScreen(store: widget.store),
     const RecordingsScreen(),
     const LogScreen(),
     const SettingsScreen(),
@@ -40,6 +42,11 @@ class _AppShellState extends State<AppShell> {
 
   static const _destinations = [
     (icon: Icons.videocam_outlined, selected: Icons.videocam, label: 'Monitor'),
+    (
+      icon: Icons.sd_card_outlined,
+      selected: Icons.sd_card,
+      label: 'Cartão SD'
+    ),
     (
       icon: Icons.video_library_outlined,
       selected: Icons.video_library,
