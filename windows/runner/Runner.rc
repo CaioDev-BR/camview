@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "br.com.caio" "\0"
-            VALUE "FileDescription", "camview" "\0"
+            VALUE "FileDescription", "CamView" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "camview" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 br.com.caio. All rights reserved." "\0"
             VALUE "OriginalFilename", "camview.exe" "\0"
-            VALUE "ProductName", "camview" "\0"
+            VALUE "ProductName", "CamView" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
