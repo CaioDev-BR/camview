@@ -1,11 +1,11 @@
 import 'dart:io';
 
-import '../lib/services/dvrip_client.dart';
+import 'package:camview/services/dvrip_client.dart';
 
 /// Testa o protocolo DVRIP contra uma câmera real.
 ///
 /// Uso:
-///   dart run tool/dvrip_probe.dart <ip> <usuario> <senha> [porta] [segundos]
+///   `dart run tool/dvrip_probe.dart <ip> <usuario> <senha> [porta] [segundos]`
 Future<void> main(List<String> args) async {
   if (args.length < 3) {
     stderr.writeln(

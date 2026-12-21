@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../models/camera.dart';
 import '../services/camera_store.dart';
+import '../services/dvrip_client.dart';
 
 class CameraFormScreen extends StatefulWidget {
   const CameraFormScreen({super.key, required this.store, this.camera});
@@ -26,6 +29,7 @@ class _CameraFormScreenState extends State<CameraFormScreen> {
 
   bool _mainStream = true;
   bool _showPassword = false;
+  bool _testing = false;
 
   @override
   void initState() {
@@ -74,6 +78,79 @@ class _CameraFormScreenState extends State<CameraFormScreen> {
       await widget.store.update(camera);
     }
     if (mounted) Navigator.of(context).pop();
+  }
+
+  Future<void> _testConnection() async {
+    final host = _host.text.trim();
+    if (host.isEmpty) {
+      await _showResult(['Informe o IP ou host da câmera.']);
+      return;
+    }
+    setState(() => _testing = true);
+    final rtspPort = int.tryParse(_rtspPort.text.trim()) ?? 554;
+    final dvripPort = int.tryParse(_dvripPort.text.trim()) ?? 34567;
+    final lines = <String>[];
+
+    for (final probe in [('RTSP', rtspPort), ('DVRIP', dvripPort)]) {
+      try {
+        final socket = await Socket.connect(
+          host,
+          probe.$2,
+          timeout: const Duration(seconds: 4),
+        );
+        socket.destroy();
+        lines.add('${probe.$1} (porta ${probe.$2}): porta aberta');
+      } catch (_) {
+        lines.add('${probe.$1} (porta ${probe.$2}): sem resposta');
+      }
+    }
+
+    final client = DvripClient(
+      host: host,
+      port: dvripPort,
+      username: _username.text.trim(),
+      password: _password.text,
+    );
+    try {
+      final ok = await client.login();
+      lines.add(
+        ok ? 'Login DVRIP: OK' : 'Login DVRIP: usuário ou senha recusados',
+      );
+    } catch (_) {
+      lines.add('Login DVRIP: sem conexão');
+    } finally {
+      client.close();
+    }
+
+    if (!mounted) return;
+    setState(() => _testing = false);
+    await _showResult(lines);
+  }
+
+  Future<void> _showResult(List<String> lines) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Teste de conexão'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final line in lines)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Text(line),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -180,6 +257,18 @@ class _CameraFormScreenState extends State<CameraFormScreen> {
                   onChanged: (v) => setState(() => _mainStream = v),
                 ),
                 const SizedBox(height: 20),
+                OutlinedButton.icon(
+                  onPressed: _testing ? null : _testConnection,
+                  icon: _testing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.wifi_tethering),
+                  label: const Text('Testar conexão'),
+                ),
+                const SizedBox(height: 10),
                 FilledButton.icon(
                   onPressed: _save,
                   icon: const Icon(Icons.save_outlined),
