@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/camera.dart';
+import '../services/camera_preview.dart';
 import '../services/camera_store.dart';
 import 'camera_form_screen.dart';
 import 'grid_screen.dart';
@@ -100,7 +101,10 @@ class HomeScreen extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) await store.remove(camera.id);
+    if (ok == true) {
+      await store.remove(camera.id);
+      await CameraPreview.instance.remove(camera.id);
+    }
   }
 }
 
@@ -140,12 +144,32 @@ class _CameraCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Center(
-                    child: Icon(
-                      Icons.videocam_rounded,
-                      size: 58,
-                      color: scheme.primary.withValues(alpha: 0.30),
-                    ),
+                  ListenableBuilder(
+                    listenable: CameraPreview.instance,
+                    builder: (context, _) {
+                      final file = CameraPreview.instance.fileFor(camera.id);
+                      if (file == null) {
+                        return Center(
+                          child: Icon(
+                            Icons.videocam_rounded,
+                            size: 58,
+                            color: scheme.primary.withValues(alpha: 0.30),
+                          ),
+                        );
+                      }
+                      return Image.file(
+                        file,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => Center(
+                          child: Icon(
+                            Icons.videocam_rounded,
+                            size: 58,
+                            color: scheme.primary.withValues(alpha: 0.30),
+                          ),
+                        ),
+                      );
+                    },
                   ),
                   Positioned(
                     top: 10,

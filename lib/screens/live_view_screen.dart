@@ -7,6 +7,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/camera.dart';
+import '../services/camera_preview.dart';
 import '../services/dvrip_client.dart';
 import '../widgets/lens_view.dart';
 import '../widgets/ptz_pad.dart';
@@ -41,6 +42,7 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
   bool _muted = false;
   bool _showPtz = false;
   bool _buffering = true;
+  bool _previewScheduled = false;
   bool _mainStream = true;
   String? _recordingPath;
   String? _banner;
@@ -57,7 +59,16 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     _videoController = VideoController(_player);
     _errorSub = _player.stream.error.listen(_onPlayerError);
     _bufferingSub = _player.stream.buffering.listen((buffering) {
-      if (mounted) setState(() => _buffering = buffering);
+      if (!mounted) return;
+      setState(() => _buffering = buffering);
+      if (!buffering && !_previewScheduled) {
+        _previewScheduled = true;
+        Future<void>.delayed(const Duration(seconds: 3), () {
+          if (mounted) {
+            CameraPreview.instance.capture(_player, widget.camera.id);
+          }
+        });
+      }
     });
     unawaited(_openStream());
     unawaited(_connectDvrip());
@@ -169,6 +180,7 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     final file = File('${folder.path}${Platform.pathSeparator}'
         '${_fileSafe(widget.camera.name)}_${_stamp()}.jpg');
     await file.writeAsBytes(bytes);
+    await CameraPreview.instance.save(widget.camera.id, bytes);
     if (!mounted) return;
     await showDialog<void>(
       context: context,
