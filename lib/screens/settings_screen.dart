@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../services/app_settings.dart';
+import 'log_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -98,6 +99,17 @@ class SettingsScreen extends StatelessWidget {
                         ],
                       );
                     },
+                  ),
+                  const Divider(),
+                  _section(context, 'Eventos'),
+                  ListTile(
+                    leading: const Icon(Icons.receipt_long_outlined),
+                    title: const Text('Registro de eventos'),
+                    subtitle: const Text('Alarmes, erros e downloads'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const LogScreen()),
+                    ),
                   ),
                   const Divider(),
                   _section(context, 'Sobre'),

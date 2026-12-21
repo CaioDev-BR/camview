@@ -10,6 +10,7 @@ import '../models/camera.dart';
 import '../services/app_settings.dart';
 import '../services/camera_preview.dart';
 import '../services/dvrip_client.dart';
+import '../services/log_service.dart';
 import '../widgets/lens_view.dart';
 import '../widgets/ptz_pad.dart';
 import 'sd_card_screen.dart';
@@ -138,7 +139,12 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     if (status != 'start') return;
     final event = '${info['Event'] ?? ''}';
     if (!mounted) return;
-    setState(() => _banner = _eventLabel(event));
+    final label = _eventLabel(event);
+    unawaited(
+      LogService.instance.add(LogKind.alarm, label,
+          camera: widget.camera.name),
+    );
+    setState(() => _banner = label);
     _bannerTimer?.cancel();
     _bannerTimer = Timer(const Duration(seconds: 6), () {
       if (mounted) setState(() => _banner = null);
@@ -162,6 +168,10 @@ class _LiveViewScreenState extends State<LiveViewScreen> {
     if (_lastErrorAt == null ||
         now.difference(_lastErrorAt!) > const Duration(seconds: 10)) {
       _lastErrorAt = now;
+      unawaited(
+        LogService.instance.add(LogKind.error, error,
+            camera: widget.camera.name),
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Falha no vídeo: $error'),

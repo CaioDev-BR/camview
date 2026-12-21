@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../models/camera.dart';
 import '../services/dvrip_client.dart';
+import '../services/log_service.dart';
 import '../services/xm_media.dart';
 import 'local_playback_screen.dart';
 
@@ -170,6 +171,13 @@ class _SdCardScreenState extends State<SdCardScreen> {
         );
       }
       if (!mounted) return;
+      unawaited(
+        LogService.instance.add(
+          LogKind.download,
+          fileName.split('/').last,
+          camera: widget.camera.name,
+        ),
+      );
       if (isVideo) {
         final converted = File(
           '${folder.path}${Platform.pathSeparator}'

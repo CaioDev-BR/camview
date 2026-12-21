@@ -11,6 +11,7 @@ import '../services/app_settings.dart';
 import '../services/camera_preview.dart';
 import '../services/camera_store.dart';
 import '../widgets/lens_view.dart';
+import '../widgets/ptz_sheet.dart';
 import 'camera_form_screen.dart';
 import 'home_screen.dart';
 import 'live_view_screen.dart';
@@ -560,7 +561,7 @@ class _GridScreenState extends State<GridScreen> {
             ),
             if (!slot.started) _bigPlay(slot),
             Positioned(
-              top: 8,
+              bottom: 8,
               left: 8,
               child: _label(
                 slot.lens < 0
@@ -573,6 +574,11 @@ class _GridScreenState extends State<GridScreen> {
               right: 6,
               child: Row(
                 children: [
+                  _tileButton(
+                    Icons.tune,
+                    'PTZ desta câmera',
+                    () => showPtzSheet(context, slot.camera),
+                  ),
                   _tileButton(Icons.photo_camera_outlined, 'Foto',
                       () => _snapshotSlot(slot)),
                   _tileButton(
