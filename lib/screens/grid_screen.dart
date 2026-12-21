@@ -169,7 +169,13 @@ class _GridScreenState extends State<GridScreen> {
       'gridCameraIds',
       _selected?.toList() ?? <String>[],
     );
-    if (_autoLayout) _layout = _autoLayoutFor(_visibleCameraCount);
+    // Se não há espaço para todas as câmeras marcadas, aumenta o layout.
+    if (_visibleCameraCount > _layout) {
+      _autoLayout = true;
+      _layout = _autoLayoutFor(_visibleCameraCount);
+      await AppSettings.instance.setValue('gridLayoutAuto', true);
+      await AppSettings.instance.setValue('gridLayout', _layout);
+    }
     await _rebuildSlots();
   }
 
@@ -345,6 +351,7 @@ class _GridScreenState extends State<GridScreen> {
                 Expanded(
                   child: Column(
                     children: [
+                      _cameraChips(),
                       Expanded(child: _gridArea()),
                       _layoutBar(),
                     ],
@@ -358,6 +365,37 @@ class _GridScreenState extends State<GridScreen> {
               ],
             )
           : _emptyState(),
+    );
+  }
+
+  /// Alternância rápida entre as câmeras direto no Monitor.
+  Widget _cameraChips() {
+    final cameras = widget.store.cameras;
+    if (cameras.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+        child: Row(
+          children: [
+            for (final camera in cameras) ...[
+              FilterChip(
+                avatar: Icon(
+                  _isSelected(camera.id)
+                      ? Icons.videocam
+                      : Icons.videocam_off_outlined,
+                  size: 16,
+                ),
+                label: Text(camera.name),
+                selected: _isSelected(camera.id),
+                onSelected: (value) => _toggleCamera(camera.id, value),
+              ),
+              const SizedBox(width: 6),
+            ],
+          ],
+        ),
+      ),
     );
   }
 

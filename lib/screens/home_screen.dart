@@ -6,6 +6,7 @@ import '../services/camera_store.dart';
 import 'camera_form_screen.dart';
 import 'grid_screen.dart';
 import 'live_view_screen.dart';
+import 'share_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.store});
@@ -24,6 +25,15 @@ class HomeScreen extends StatelessWidget {
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) => GridScreen(store: store),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Compartilhar câmeras (QR Code)',
+            icon: const Icon(Icons.qr_code_2),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => ShareScreen(store: store),
               ),
             ),
           ),
