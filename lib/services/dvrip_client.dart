@@ -30,7 +30,8 @@ class DvripClient {
   Timer? _keepAliveTimer;
   bool _disposed = false;
 
-  final BytesBuilder _buffer = BytesBuilder(copy: true);
+  Uint8List _receiveBuffer = Uint8List(0);
+  int _receiveOffset = 0;
   final Map<int, Completer<Map<String, dynamic>?>> _pending = {};
   final StreamController<Map<String, dynamic>> _alarms =
       StreamController.broadcast();
@@ -39,6 +40,7 @@ class DvripClient {
   IOSink? _downloadSink;
   Completer<void>? _downloadDone;
   Timer? _downloadWatchdog;
+  Duration _downloadInactivity = const Duration(seconds: 30);
   void Function(int bytes)? _downloadProgress;
   int _downloadedBytes = 0;
 
@@ -182,30 +184,53 @@ class DvripClient {
   }
 
   void _onData(Uint8List chunk) {
-    _buffer.add(chunk);
+    final remaining = _receiveBuffer.length - _receiveOffset;
+    if (remaining <= 0) {
+      _receiveBuffer = chunk;
+      _receiveOffset = 0;
+    } else {
+      final merged = Uint8List(remaining + chunk.length);
+      merged.setAll(0, Uint8List.sublistView(
+        _receiveBuffer,
+        _receiveOffset,
+      ));
+      merged.setAll(remaining, chunk);
+      _receiveBuffer = merged;
+      _receiveOffset = 0;
+    }
+
     while (true) {
-      final bytes = _buffer.toBytes();
-      if (bytes.length < 20) return;
-      if (bytes[0] != 0xFF) {
-        final next = bytes.indexOf(0xFF, 1);
-        _buffer.clear();
-        if (next >= 0) _buffer.add(bytes.sublist(next));
+      final available = _receiveBuffer.length - _receiveOffset;
+      if (available < 20) return;
+      if (_receiveBuffer[_receiveOffset] != 0xFF) {
+        final next = _receiveBuffer.indexOf(0xFF, _receiveOffset + 1);
+        if (next < 0) {
+          _receiveOffset = _receiveBuffer.length;
+          return;
+        }
+        _receiveOffset = next;
         continue;
       }
-      final header = ByteData.sublistView(bytes, 0, 20);
+      final header = ByteData.sublistView(
+        _receiveBuffer,
+        _receiveOffset,
+        _receiveOffset + 20,
+      );
       final session = header.getUint32(4, Endian.little);
       final sequence = header.getUint32(8, Endian.little);
       final msg = header.getUint16(14, Endian.little);
       final length = header.getUint32(16, Endian.little);
       if (length > 32 * 1024 * 1024) {
-        _buffer.clear();
+        _receiveOffset = _receiveBuffer.length;
         return;
       }
-      if (bytes.length < 20 + length) return;
-      final payload = bytes.sublist(20, 20 + length);
-      final rest = bytes.sublist(20 + length);
-      _buffer.clear();
-      _buffer.add(rest);
+      if (available < 20 + length) return;
+      final payload = Uint8List.sublistView(
+        _receiveBuffer,
+        _receiveOffset + 20,
+        _receiveOffset + 20 + length,
+      );
+      _receiveOffset += 20 + length;
       _handlePacket(session, sequence, msg, payload);
     }
   }
@@ -352,6 +377,8 @@ class DvripClient {
     required DateTime end,
     required String targetPath,
     void Function(int bytes)? onProgress,
+    int streamType = 0,
+    Duration inactivityTimeout = const Duration(seconds: 30),
   }) async {
     final socket = _socket;
     if (socket == null) throw StateError('Não conectado à câmera');
@@ -365,12 +392,13 @@ class DvripClient {
     _downloadDone = done;
     _downloadProgress = onProgress;
     _downloadedBytes = 0;
+    _downloadInactivity = inactivityTimeout;
     _resetDownloadWatchdog();
 
     final parameters = {
       'PlayMode': 'ByName',
       'FileName': fileName,
-      'StreamType': 0,
+      'StreamType': streamType,
       'Value': 0,
       'TransMode': 'TCP',
     };
@@ -472,7 +500,7 @@ class DvripClient {
 
   void _resetDownloadWatchdog() {
     _downloadWatchdog?.cancel();
-    _downloadWatchdog = Timer(const Duration(seconds: 30), () {
+    _downloadWatchdog = Timer(_downloadInactivity, () {
       final done = _downloadDone;
       if (done != null && !done.isCompleted) {
         done.completeError(

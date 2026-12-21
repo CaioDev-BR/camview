@@ -400,29 +400,46 @@ class _GridScreenState extends State<GridScreen> {
   }
 
   Widget _gridArea() {
-    final columns =
-        _layout == 1 ? 1 : (_layout == 2 ? 2 : (_layout <= 4 ? 2 : 3));
-    final rows =
-        _layout == 1 ? 1 : (_layout == 2 ? 1 : (_layout <= 4 ? 2 : 3));
-    return Padding(
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        children: [
-          for (var r = 0; r < rows; r++) ...[
-            if (r > 0) const SizedBox(height: 10),
-            Expanded(
-              child: Row(
-                children: [
-                  for (var c = 0; c < columns; c++) ...[
-                    if (c > 0) const SizedBox(width: 10),
-                    Expanded(child: _tile(r * columns + c)),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ],
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final int columns;
+        final int rows;
+        if (_layout == 1) {
+          columns = 1;
+          rows = 1;
+        } else if (_layout == 2) {
+          // Em retrato (celular em pé) empilha; em paisagem fica lado a lado.
+          final wide = constraints.maxWidth >= constraints.maxHeight;
+          columns = wide ? 2 : 1;
+          rows = wide ? 1 : 2;
+        } else if (_layout <= 4) {
+          columns = 2;
+          rows = 2;
+        } else {
+          columns = 3;
+          rows = 3;
+        }
+        return Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            children: [
+              for (var r = 0; r < rows; r++) ...[
+                if (r > 0) const SizedBox(height: 10),
+                Expanded(
+                  child: Row(
+                    children: [
+                      for (var c = 0; c < columns; c++) ...[
+                        if (c > 0) const SizedBox(width: 10),
+                        Expanded(child: _tile(r * columns + c)),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 

@@ -193,6 +193,8 @@ class _SdCardScreenState extends State<SdCardScreen> {
           begin: begin,
           end: end,
           targetPath: raw.path,
+          inactivityTimeout:
+              isVideo ? const Duration(seconds: 30) : const Duration(seconds: 10),
           onProgress: (bytes) {
             if (mounted) setState(() => _downloadedBytes = bytes);
           },
@@ -229,7 +231,9 @@ class _SdCardScreenState extends State<SdCardScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _previewError = 'Falha ao carregar: $e');
+      setState(() => _previewError = isVideo
+          ? 'Falha ao carregar: $e'
+          : 'Esta câmera não envia fotos do cartão SD pelo protocolo local.');
     } finally {
       if (mounted) setState(() => _downloading = null);
     }

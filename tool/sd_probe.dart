@@ -41,7 +41,27 @@ Future<void> main(List<String> args) async {
     }
 
     final photos = await client.queryFiles(begin: begin, end: end, type: 'jpg');
-    stdout.writeln('fotos: ${photos.length}');
+    final jpgs = photos
+        .where((f) => '${f['FileName']}'.toLowerCase().endsWith('.jpg'))
+        .toList();
+    stdout.writeln('fotos .jpg: ${jpgs.length}');
+    for (final photo in jpgs.take(5)) {
+      stdout.writeln('  ${photo['FileName']} | ${photo['BeginTime']}');
+    }
+
+    if (shouldDownload && jpgs.isNotEmpty) {
+      final photo = jpgs.first;
+      final target = '${Directory.systemTemp.path}\\sd_photo.jpg';
+      stdout.writeln('baixando ${photo['FileName']} -> $target');
+      await client.downloadFile(
+        fileName: photo['FileName'] as String,
+        begin: DateTime.parse(photo['BeginTime'] as String),
+        end: DateTime.parse(photo['EndTime'] as String),
+        targetPath: target,
+        onProgress: (bytes) => stdout.write('\r$bytes bytes'),
+      );
+      stdout.writeln('\nfoto baixada: ${File(target).lengthSync()} bytes');
+    }
 
     if (shouldDownload && videos.isNotEmpty) {
       final requested = args.length > 5 ? int.parse(args[5]) : 0;
