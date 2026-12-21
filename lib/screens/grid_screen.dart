@@ -15,6 +15,7 @@ import '../widgets/ptz_sheet.dart';
 import 'camera_form_screen.dart';
 import 'home_screen.dart';
 import 'live_view_screen.dart';
+import 'sd_card_screen.dart';
 import 'settings_screen.dart';
 
 /// Monitor ao vivo: grade configurável (1, 4 ou 9 quadros) com lista de
@@ -208,6 +209,14 @@ class _GridScreenState extends State<GridScreen> {
           camera: slot.camera,
           initialLens: slot.lens,
         ),
+      ),
+    );
+  }
+
+  void _openSd(_GridSlot slot) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SdCardScreen(camera: slot.camera),
       ),
     );
   }
@@ -591,8 +600,8 @@ class _GridScreenState extends State<GridScreen> {
                         ? Colors.redAccent
                         : null,
                   ),
-                  _tileButton(Icons.fullscreen, 'Abrir em tela cheia',
-                      () => _openLive(slot)),
+                  _tileButton(Icons.sd_card_outlined, 'Cartão SD',
+                      () => _openSd(slot)),
                 ],
               ),
             ),

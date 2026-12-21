@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'screens/grid_screen.dart';
+import 'screens/app_shell.dart';
 import 'services/camera_store.dart';
 
 class CamViewApp extends StatelessWidget {
@@ -82,7 +82,7 @@ class CamViewApp extends StatelessWidget {
           backgroundColor: Color(0xFF1E2428),
         ),
       ),
-      home: GridScreen(store: store),
+      home: AppShell(store: store),
     );
   }
 }
